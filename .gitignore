@@ -1,0 +1,24 @@
+# Secrets — JAMAIS sur Git
+.env
+*.key
+*.pem
+*.cert
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/

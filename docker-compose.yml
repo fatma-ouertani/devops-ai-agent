@@ -1,0 +1,17 @@
+networks:
+  aida-network:
+    driver: bridge
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:23.0
+    container_name: aida-keycloak
+    restart: unless-stopped
+    command: start-dev
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin_password_2025
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+    ports:
+      - "8081:8080"
