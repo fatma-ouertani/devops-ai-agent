@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     # ── PostgreSQL ───────────────────────────────
     postgres_host: str = "localhost"
     postgres_port: int = 5432
-    postgres_db: str = "aida_db"
+    postgres_db: str = "devops_ai_db"
     postgres_user: str = "aida_user"
     postgres_password: str = "aida_password_2025"
 
@@ -49,8 +49,7 @@ class Settings(BaseSettings):
 
     # ── HashiCorp Vault ──────────────────────────
     vault_addr: str = "http://localhost:8200"
-    vault_token: str = "aida-vault-root-token-2025"
-
+    vault_token: str = "devroot"
     # ── ChromaDB ─────────────────────────────────
     chroma_host: str = "localhost"
     chroma_port: int = 8001

@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: flask-app-pdb
+  namespace: aida-staging
+spec:
+  minAvailable: "50%"
+  selector:
+    matchLabels:
+      app: flask-app

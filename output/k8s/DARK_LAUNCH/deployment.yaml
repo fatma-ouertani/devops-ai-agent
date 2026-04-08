@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flask-app-dark
+  namespace: aida-staging
+  labels:
+    app: flask-app
+    version: dark
+    strategy: dark-launch
+    managed-by: aida
+  annotations:
+    aida.io/traffic: "0%"
+    aida.io/activation: "manual"
+    aida.io/description: "App deployée silencieusement — aucun utilisateur exposé"
+    aida.io/activate-command: "kubectl apply -f service.yaml"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: flask-app
+      version: dark
+  template:
+    metadata:
+      labels:
+        app: flask-app
+        version: dark
+    spec:
+      containers:
+      - name: flask-app
+        image: ghcr.io/aida/flask-app
+        ports:
+        - containerPort: 5000
+          protocol: TCP
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "256Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          successThreshold: 1
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1000
+          readOnlyRootFilesystem: false
+      terminationGracePeriodSeconds: 30

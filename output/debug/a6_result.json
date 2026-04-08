@@ -1,0 +1,26 @@
+{
+  "status": "WAITING_HUMAN",
+  "agent": "A6",
+  "deployment_id": "test-001",
+  "output": {
+    "incident_type": "OOMKilled",
+    "service_name": "flask-app",
+    "root_cause": "Analyse LLM indisponible — OOMKilled détecté",
+    "analysis_5w": {
+      "who": "flask-app",
+      "what": "OOMKilled",
+      "when": "Au moment du déploiement",
+      "where": "Pod Kubernetes",
+      "why": "Voir les logs pour plus de détails"
+    },
+    "fix_command": "kubectl describe pod -l app=flask-app",
+    "fix_description": "Analyser manuellement les logs du pod",
+    "is_auto_fixable": false,
+    "needs_human_approval": true,
+    "severity": "high",
+    "confidence": 0.3,
+    "similar_incident_found": true,
+    "rag_used": true,
+    "message": "Approbation humaine requise avant d'appliquer le fix"
+  }
+}

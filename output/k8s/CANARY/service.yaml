@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: flask-app-svc
+  namespace: aida-staging
+  labels:
+    app: flask-app
+    managed-by: aida
+  annotations:
+    aida.io/note: "Service route vers stable ET canary. 19/(19+1)=95% stable, 1/20=5% canary"
+spec:
+  selector:
+    app: flask-app
+  ports:
+  - name: http
+    port: 80
+    targetPort: 5000
+    protocol: TCP
+  type: ClusterIP

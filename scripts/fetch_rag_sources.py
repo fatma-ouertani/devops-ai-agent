@@ -11,6 +11,16 @@ import httpx
 import asyncio
 import sys
 import os
+import chromadb
+
+CHROMA_CLIENT = None
+
+def get_chroma_client():
+    """Retourne le client ChromaDB Python."""
+    global CHROMA_CLIENT
+    if CHROMA_CLIENT is None:
+        CHROMA_CLIENT = chromadb.HttpClient(host="localhost", port=8001)
+    return CHROMA_CLIENT
 
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 
@@ -461,61 +471,45 @@ async def download_file_content(client: httpx.AsyncClient, url: str) -> str:
 CHROMA_BASE = "http://localhost:8001/api/v2/tenants/default_tenant/databases/default_database"
 
 
-async def create_collection(client: httpx.AsyncClient, name: str) -> str:
-    """
-    Crée une collection ChromaDB v2 et retourne son UUID.
-    URL correcte : /api/v2/tenants/default_tenant/databases/default_database/collections
-    """
-    try:
-        # Essayer de créer
-        resp = await client.post(
-            f"{CHROMA_BASE}/collections",
-            json={"name": name},
-            timeout=10.0
+async def create_collection(client_http, base_url: str, name: str) -> str:
+    """Crée ou récupère une collection via le client Python."""
+    import asyncio
+    def _create():
+        chroma = get_chroma_client()
+        # Supprimer et recréer pour être sûr que c'est vide
+        try:
+            chroma.delete_collection(name)
+        except Exception:
+            pass
+        coll = chroma.get_or_create_collection(
+            name=name,
+            metadata={"hnsw:space": "cosine"}
         )
-        if resp.status_code == 200:
-            data = resp.json()
-            coll_id = data.get("id", name)
-            print(f"  ✓ Collection '{name}' créée (id: {coll_id[:8]}...)")
-            return coll_id
+        print(f"  ✓ Collection '{name}' prête")
+        return coll
+    return await asyncio.get_event_loop().run_in_executor(None, _create)
 
-        # Si elle existe déjà (409) — récupérer l'ID
-        if resp.status_code == 409 or "already exists" in resp.text:
-            resp2 = await client.get(
-                f"{CHROMA_BASE}/collections/{name}",
-                timeout=10.0
+
+async def add_batch(client_http, collection_obj, ids: list,
+                    texts: list, metas: list) -> bool:
+    """Ajoute un batch via le client Python."""
+    import asyncio
+    clean_metas = [{k: v for k, v in m.items() if v is not None}
+                   for m in metas]
+    def _add():
+        try:
+            collection_obj.add(
+                ids=ids,
+                documents=texts,
+                metadatas=clean_metas
             )
-            if resp2.status_code == 200:
-                coll_id = resp2.json().get("id", name)
-                print(f"  ✓ Collection '{name}' existante (id: {coll_id[:8]}...)")
-                return coll_id
-
-        print(f"  ⚠ Collection '{name}': {resp.status_code} — {resp.text[:80]}")
-        return name
-
-    except Exception as e:
-        print(f"  ❌ Erreur collection '{name}': {e}")
-        return name
-
-
-async def add_batch(client: httpx.AsyncClient, collection_id: str,
-                    ids: list, texts: list, metas: list) -> bool:
-    """Ajoute un batch de documents en ChromaDB v2."""
-    try:
-        resp = await client.post(
-            f"{CHROMA_BASE}/collections/{collection_id}/add",
-            json={"ids": ids, "documents": texts, "metadatas": metas},
-            timeout=60.0
-        )
-        if resp.status_code == 200:
             return True
-        if resp.status_code == 409 or "already exists" in resp.text:
-            return True
-        print(f"  ⚠ Batch {resp.status_code}: {resp.text[:100]}")
-        return False
-    except Exception as e:
-        print(f"  ⚠ Erreur batch: {e}")
-        return False
+        except Exception as e:
+            if "already exists" in str(e):
+                return True
+            print(f"  ⚠ Batch erreur: {e}")
+            return False
+    return await asyncio.get_event_loop().run_in_executor(None, _add)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -527,51 +521,45 @@ async def main():
     print("║   AIDA — Téléchargement et indexation RAG           ║")
     print("╚══════════════════════════════════════════════════════╝\n")
 
+    # Test ChromaDB via client Python
+    print("▶ Connexion ChromaDB via client Python...")
+    try:
+        chroma = get_chroma_client()
+        chroma.heartbeat()
+        print("  ✓ ChromaDB accessible\n")
+    except Exception as e:
+        print(f"  ❌ ChromaDB non accessible: {e}")
+        sys.exit(1)
+
+    if not GITHUB_TOKEN:
+        print("⚠  Pas de GITHUB_TOKEN\n")
+    else:
+        print(f"  ✓ GitHub token configuré\n")
+
     async with httpx.AsyncClient() as client:
-
-        # ── ChromaDB v2 ───────────────────────────────────────────────────
-        print("▶ Connexion ChromaDB API v2...")
-        try:
-            resp = await client.get(
-                f"{CHROMA_BASE}/collections",
-                timeout=5.0
-            )
-            if resp.status_code == 200:
-                print(f"  ✓ ChromaDB API v2 prête\n")
-            else:
-                print(f"  ❌ {resp.status_code}: {resp.text}")
-                sys.exit(1)
-        except Exception as e:
-            print(f"  ❌ ChromaDB non accessible: {e}")
-            sys.exit(1)
-
-        if not GITHUB_TOKEN:
-            print("⚠  Pas de GITHUB_TOKEN — rate limit 60 req/heure")
-            print("   export GITHUB_TOKEN=votre_token\n")
-        else:
-            print(f"  ✓ GitHub token configuré\n")
+        base_url = "http://localhost:8001/api/v2"
 
         # ══════════════════════════════════════════════════════════════════
         # COLLECTION 1 — terraform_examples
         # ══════════════════════════════════════════════════════════════════
         print("▶ [1/4] terraform_examples — HashiCorp officiel...")
-        tf_coll_id = await create_collection(client, "terraform_examples")
+        tf_coll = await create_collection(client, base_url, "terraform_examples")
 
         tf_ids, tf_texts, tf_metas = [], [], []
-
         for source in TERRAFORM_SOURCES:
             print(f"  Scan {source['repo']}/{source['path']}...")
             files = await get_github_files(
                 client, source["repo"], source["path"], source["extensions"]
             )
             print(f"  Trouvé {len(files)} fichiers .tf")
-
             for i, f in enumerate(files[:60]):
                 content = await download_file_content(client, f["download_url"])
                 if content and len(content) > 100:
                     doc_id = f"tf-{source['repo'].replace('/','_')}-{i}"
                     tf_ids.append(doc_id)
-                    tf_texts.append(f"# Source: {source['repo']}/{f['path']}\n{content[:3000]}")
+                    tf_texts.append(
+                        f"# Source: {source['repo']}/{f['path']}\n{content[:3000]}"
+                    )
                     tf_metas.append({
                         "source": source["repo"],
                         "file": f["name"],
@@ -581,34 +569,35 @@ async def main():
                     await asyncio.sleep(0.1)
 
         for i in range(0, len(tf_ids), 20):
-            ok = await add_batch(client, tf_coll_id,
-                                 tf_ids[i:i+20], tf_texts[i:i+20], tf_metas[i:i+20])
+            ok = await add_batch(
+                client, tf_coll,
+                tf_ids[i:i+20], tf_texts[i:i+20], tf_metas[i:i+20]
+            )
             if ok:
                 print(f"  ✓ Batch {i//20+1} indexé ({len(tf_ids[i:i+20])} docs)")
-
         print(f"  → terraform_examples: {len(tf_ids)} documents indexés")
 
         # ══════════════════════════════════════════════════════════════════
         # COLLECTION 2 — cicd_templates
         # ══════════════════════════════════════════════════════════════════
         print("\n▶ [2/4] cicd_templates — GitHub Actions officiel...")
-        ci_coll_id = await create_collection(client, "cicd_templates")
+        ci_coll = await create_collection(client, base_url, "cicd_templates")
 
         ci_ids, ci_texts, ci_metas = [], [], []
-
         for source in CICD_SOURCES:
             print(f"  Scan {source['repo']}/{source['path']}...")
             files = await get_github_files(
                 client, source["repo"], source["path"], source["extensions"]
             )
             print(f"  Trouvé {len(files)} fichiers YAML")
-
             for i, f in enumerate(files):
                 content = await download_file_content(client, f["download_url"])
                 if content and len(content) > 50:
                     doc_id = f"ci-{source['path']}-{i}"
                     ci_ids.append(doc_id)
-                    ci_texts.append(f"# Source: {source['repo']}/{f['path']}\n{content[:3000]}")
+                    ci_texts.append(
+                        f"# Source: {source['repo']}/{f['path']}\n{content[:3000]}"
+                    )
                     ci_metas.append({
                         "source": source["repo"],
                         "file": f["name"],
@@ -617,34 +606,35 @@ async def main():
                     await asyncio.sleep(0.1)
 
         for i in range(0, len(ci_ids), 20):
-            ok = await add_batch(client, ci_coll_id,
-                                 ci_ids[i:i+20], ci_texts[i:i+20], ci_metas[i:i+20])
+            ok = await add_batch(
+                client, ci_coll,
+                ci_ids[i:i+20], ci_texts[i:i+20], ci_metas[i:i+20]
+            )
             if ok:
                 print(f"  ✓ Batch {i//20+1} indexé ({len(ci_ids[i:i+20])} docs)")
-
         print(f"  → cicd_templates: {len(ci_ids)} documents indexés")
 
         # ══════════════════════════════════════════════════════════════════
         # COLLECTION 3 — k8s_manifests
         # ══════════════════════════════════════════════════════════════════
         print("\n▶ [3/4] k8s_manifests — Kubernetes officiel...")
-        k8s_coll_id = await create_collection(client, "k8s_manifests")
+        k8s_coll = await create_collection(client, base_url, "k8s_manifests")
 
         k8s_ids, k8s_texts, k8s_metas = [], [], []
-
         for source in K8S_SOURCES:
             print(f"  Scan {source['repo']}/{source['path']}...")
             files = await get_github_files(
                 client, source["repo"], source["path"], source["extensions"]
             )
             print(f"  Trouvé {len(files)} fichiers YAML")
-
             for i, f in enumerate(files[:80]):
                 content = await download_file_content(client, f["download_url"])
                 if content and len(content) > 50:
                     doc_id = f"k8s-{i}"
                     k8s_ids.append(doc_id)
-                    k8s_texts.append(f"# Source: {source['repo']}/{f['path']}\n{content[:3000]}")
+                    k8s_texts.append(
+                        f"# Source: {source['repo']}/{f['path']}\n{content[:3000]}"
+                    )
                     k8s_metas.append({
                         "source": source["repo"],
                         "file": f["name"],
@@ -653,29 +643,31 @@ async def main():
                     await asyncio.sleep(0.1)
 
         for i in range(0, len(k8s_ids), 20):
-            ok = await add_batch(client, k8s_coll_id,
-                                 k8s_ids[i:i+20], k8s_texts[i:i+20], k8s_metas[i:i+20])
+            ok = await add_batch(
+                client, k8s_coll,
+                k8s_ids[i:i+20], k8s_texts[i:i+20], k8s_metas[i:i+20]
+            )
             if ok:
                 print(f"  ✓ Batch {i//20+1} indexé ({len(k8s_ids[i:i+20])} docs)")
-
         print(f"  → k8s_manifests: {len(k8s_ids)} documents indexés")
 
         # ══════════════════════════════════════════════════════════════════
         # COLLECTION 4 — incidents_history
         # ══════════════════════════════════════════════════════════════════
         print("\n▶ [4/4] incidents_history — 30 incidents réalistes...")
-        inc_coll_id = await create_collection(client, "incidents_history")
+        inc_coll = await create_collection(client, base_url, "incidents_history")
 
         inc_ids = [inc["id"] for inc in INCIDENTS]
         inc_texts = [inc["text"] for inc in INCIDENTS]
         inc_metas = [inc["meta"] for inc in INCIDENTS]
 
         for i in range(0, len(inc_ids), 10):
-            ok = await add_batch(client, inc_coll_id,
-                                 inc_ids[i:i+10], inc_texts[i:i+10], inc_metas[i:i+10])
+            ok = await add_batch(
+                client, inc_coll,
+                inc_ids[i:i+10], inc_texts[i:i+10], inc_metas[i:i+10]
+            )
             if ok:
                 print(f"  ✓ Incidents {i+1} à {min(i+10, len(inc_ids))} indexés")
-
         print(f"  → incidents_history: {len(INCIDENTS)} incidents indexés")
 
         print(f"""
@@ -688,7 +680,6 @@ async def main():
 ║  incidents_history  :  30 incidents réalistes       ║
 ╚══════════════════════════════════════════════════════╝
 """)
-
-
-if __name__ == "__main__":
+if __name__ == '__main__':
     asyncio.run(main())
+

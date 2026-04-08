@@ -164,6 +164,18 @@ async def execute_task(task: dict, repo_url: str = None) -> dict:
         elif agent == "A4":
             from backend.agents.a4_deployment import run as a4_run
             return await a4_run(task)
+        
+        elif agent == "A5":
+            from backend.agents.a5_monitoring import run as a5_run
+            return await a5_run(task)
+        
+        elif agent == "A6":
+            from backend.agents.a6_debug import run as a6_run
+            return await a6_run(task)
+
+        elif agent == "A7":
+            from backend.agents.a7_feedback import run as a7_run
+            return await a7_run(task)
 
         else:
             return {
@@ -179,3 +191,4 @@ async def execute_task(task: dict, repo_url: str = None) -> dict:
             "agent": agent,
             "error": str(e)
         }
+    

@@ -139,13 +139,10 @@ async def invoke_json_llm(
 ) -> dict:
     """
     Appelle un LLM en mode JSON et parse automatiquement la réponse.
-
-    json_mode=True est forcé — le modèle retourne du JSON pur.
-    Si le parsing échoue → retourne le fallback ou lève une exception.
-
-    C'est la fonction utilisée par l'Intent Compiler, le Planner,
-    et tous les agents qui ont besoin d'une sortie structurée.
+    Gère le chain-of-thought de deepseek-r1 (<think>...</think>).
     """
+    import re
+
     try:
         raw = await invoke_llm(
             agent_name=agent_name,
@@ -155,13 +152,37 @@ async def invoke_json_llm(
             json_mode=True,
         )
 
-        # Nettoyage défensif — parfois le modèle ajoute ```json ... ```
         clean = raw.strip()
+
+        # Supprimer le chain-of-thought de deepseek-r1
+        # deepseek génère <think>raisonnement...</think> avant le JSON
+        clean = re.sub(r'<think>.*?</think>', '', clean, flags=re.DOTALL).strip()
+
+        # Nettoyer les balises markdown ```json ... ```
         if clean.startswith("```"):
             lines = clean.split("\n")
-            clean = "\n".join(lines[1:-1])
+            clean = "\n".join(lines[1:])
+            if clean.endswith("```"):
+                clean = clean[:-3].strip()
+
+        # Extraire le JSON si du texte précède ou suit
+        json_match = re.search(r'\{.*\}', clean, re.DOTALL)
+        if json_match:
+            clean = json_match.group(0)
 
         result = json.loads(clean)
+
+        # Normaliser confidence — deepseek retourne parfois "0.85" comme string
+        if "confidence" in result:
+            try:
+                result["confidence"] = float(result["confidence"])
+            except (ValueError, TypeError):
+                result["confidence"] = 0.5
+
+        # Normaliser similar_incident_found — parfois absent
+        if "similar_incident_found" not in result:
+            result["similar_incident_found"] = False
+
         return result
 
     except json.JSONDecodeError as e:

@@ -7,6 +7,8 @@ import httpx
 import uuid
 import structlog
 from backend.config import settings
+import structlog
+import uuid as uuid_lib
 
 logger = structlog.get_logger()
 
@@ -20,77 +22,74 @@ def _chroma_url() -> str:
 
 CHROMA_BASE = "http://localhost:8001/api/v2/tenants/default_tenant/databases/default_database"
 
+CHROMA_HOST = "localhost"
+CHROMA_PORT = 8001
+
+
+def _get_client():
+    """Retourne un client ChromaDB HTTP."""
+    import chromadb
+    return chromadb.HttpClient(host=CHROMA_HOST, port=CHROMA_PORT)
+
 
 async def search_rag(collection: str, query: str, n_results: int = 3) -> list:
-    """Cherche des documents similaires dans ChromaDB v2."""
+    """
+    Cherche des documents similaires dans ChromaDB.
+    Le client Python gère les embeddings automatiquement.
+    """
+    import asyncio
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            # Récupérer l'UUID de la collection
-            resp = await client.get(
-                f"{CHROMA_BASE}/collections/{collection}",
-                timeout=5.0
-            )
-            if resp.status_code != 200:
+        def _search():
+            client = _get_client()
+            try:
+                coll = client.get_collection(collection)
+                results = coll.query(
+                    query_texts=[query],
+                    n_results=min(n_results, coll.count()),
+                    include=["documents", "distances"]
+                )
+                documents = results.get("documents", [[]])[0]
+                distances = results.get("distances", [[]])[0]
+                return [
+                    {"document": doc, "distance": dist, "relevance": round(1 - dist, 3)}
+                    for doc, dist in zip(documents, distances)
+                ]
+            except Exception as e:
+                logger.warning("rag_collection_error",
+                               collection=collection, error=str(e))
                 return []
-            coll_id = resp.json().get("id", collection)
 
-            # Faire la recherche
-            resp = await client.post(
-                f"{CHROMA_BASE}/collections/{coll_id}/query",
-                json={
-                    "query_texts": [query],
-                    "n_results": n_results,
-                    "include": ["documents", "distances"]
-                }
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                documents = data.get("documents", [[]])[0]
-                distances = data.get("distances", [[]])[0]
-                results = []
-                for doc, dist in zip(documents, distances):
-                    results.append({
-                        "document": doc,
-                        "distance": dist,
-                        "relevance": round(1 - dist, 3)
-                    })
-                return results
+        results = await asyncio.get_event_loop().run_in_executor(None, _search)
+        logger.info("rag_search_done",
+                    collection=collection,
+                    query=query[:50],
+                    results=len(results))
+        return results
+
     except Exception as e:
         logger.warning("rag_unavailable", error=str(e))
-    return []
+        return []
 
 
-async def add_to_rag(collection: str, document: str, metadata: dict = None) -> bool:
-    """Ajoute un document dans ChromaDB v2."""
-    import uuid as uuid_lib
+async def add_to_rag(collection: str, document: str,
+                     metadata: dict = None) -> bool:
+    """Ajoute un document dans ChromaDB."""
+    import asyncio
     doc_id = str(uuid_lib.uuid4())
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            # Créer la collection si elle n'existe pas
-            await client.post(
-                f"{CHROMA_BASE}/collections",
-                json={"name": collection},
-                timeout=10.0
-            )
-            # Récupérer l'UUID
-            resp = await client.get(
-                f"{CHROMA_BASE}/collections/{collection}",
-                timeout=5.0
-            )
-            if resp.status_code != 200:
-                return False
-            coll_id = resp.json().get("id", collection)
 
-            # Ajouter le document
-            resp = await client.post(
-                f"{CHROMA_BASE}/collections/{coll_id}/add",
-                json={
-                    "ids": [doc_id],
-                    "documents": [document],
-                    "metadatas": [metadata or {}]
-                }
+    def _add():
+        client = _get_client()
+        try:
+            coll = client.get_or_create_collection(collection)
+            coll.add(
+                ids=[doc_id],
+                documents=[document],
+                metadatas=[{k: v for k, v in (metadata or {}).items()
+                            if v is not None}]
             )
-            return resp.status_code == 200
-    except Exception as e:
-        logger.warning("rag_add_failed", error=str(e))
-    return False
+            return True
+        except Exception as e:
+            logger.warning("rag_add_failed", error=str(e))
+            return False
+
+    return await asyncio.get_event_loop().run_in_executor(None, _add)

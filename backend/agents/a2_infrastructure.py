@@ -1,48 +1,36 @@
 """
 AIDA — Agent A2 Infrastructure
-Génère le code Terraform pour l'infrastructure de l'application.
-
-LLM utilisé : qwen2.5-coder:7b
-Pourquoi : meilleur modèle de code open-source sur Ollama 2026,
-compétitif avec GPT-4o sur génération Terraform/HCL.
-
-Flux :
-1. Interroge le RAG ChromaDB pour trouver des exemples similaires
-2. Génère main.tf + variables.tf + outputs.tf avec qwen2.5-coder
-3. Valide la syntaxe avec checkov (si disponible)
-4. Retourne le code ou publie COMPLETED sur Redis
-
-Human in the Loop :
-- En staging  → automatique
-- En production → attend approbation ops avant terraform apply
+Version corrigée — Terraform complet et prêt pour staging.
 """
-import json
 import structlog
-from backend.llm_factory import invoke_json_llm, invoke_llm
+from backend.llm_factory import invoke_json_llm
 from backend.rag.chromadb_client import search_rag
 
 logger = structlog.get_logger()
 
 INFRA_SYSTEM = """Tu es un expert Terraform et infrastructure cloud.
 Tu génères du code HCL Terraform propre, sécurisé et commenté.
-Tu suis les best practices : pas de ports publics inutiles,
-chiffrement activé, resource limits définies.
 Réponds toujours en JSON avec les fichiers Terraform."""
 
-
-# ── Templates de fallback ─────────────────────────────────────────────────────
 TERRAFORM_TEMPLATES = {
     "flask": {
-        "main.tf": '''# Infrastructure Flask — généré par AIDA A2
+        "main.tf": '''# main.tf — Infrastructure Flask sur Kubernetes
+# Généré par AIDA Agent A2
+# Provider Kubernetes
+
 terraform {
-  required_version = ">= 1.0"
+  required_version = ">= 1.5"
   required_providers {
-    kubernetes = { source = "hashicorp/kubernetes", version = "~> 2.0" }
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~> 2.23"
+    }
   }
 }
 
 provider "kubernetes" {
-  config_path = "~/.kube/config"
+  config_path    = "~/.kube/config"
+  config_context = var.kube_context
 }
 
 resource "kubernetes_namespace" "app" {
@@ -51,7 +39,11 @@ resource "kubernetes_namespace" "app" {
     labels = {
       app         = var.app_name
       environment = var.environment
-      managed_by  = "aida-terraform"
+      managed-by  = "aida-terraform"
+    }
+    annotations = {
+      "aida.io/created-by" = "aida-agent-a2"
+      "aida.io/strategy"   = var.strategy
     }
   }
 }
@@ -60,9 +52,300 @@ resource "kubernetes_deployment" "app" {
   metadata {
     name      = var.app_name
     namespace = kubernetes_namespace.app.metadata[0].name
+    labels = {
+      app        = var.app_name
+      managed-by = "aida-terraform"
+    }
   }
   spec {
     replicas = var.replicas
+    strategy {
+      type = "RollingUpdate"
+      rolling_update {
+        max_surge       = 1
+        max_unavailable = 0
+      }
+    }
+    selector {
+      match_labels = {
+        app = var.app_name
+      }
+    }
+    template {
+      metadata {
+        labels = {
+          app = var.app_name
+        }
+      }
+      spec {
+        container {
+          name  = var.app_name
+          image = var.image
+
+          port {
+            container_port = var.container_port
+            protocol       = "TCP"
+          }
+
+          resources {
+            requests = {
+              cpu    = "100m"
+              memory = "256Mi"
+            }
+            limits = {
+              cpu    = "500m"
+              memory = "512Mi"
+            }
+          }
+
+          liveness_probe {
+            http_get {
+              path = "/health"
+              port = var.container_port
+            }
+            initial_delay_seconds = 30
+            period_seconds        = 10
+            failure_threshold     = 3
+          }
+
+          readiness_probe {
+            http_get {
+              path = "/health"
+              port = var.container_port
+            }
+            initial_delay_seconds = 5
+            period_seconds        = 5
+            success_threshold     = 1
+          }
+
+          security_context {
+            allow_privilege_escalation = false
+            run_as_non_root            = true
+            run_as_user                = 1000
+          }
+        }
+        termination_grace_period_seconds = 30
+      }
+    }
+  }
+}
+
+resource "kubernetes_service" "app" {
+  metadata {
+    name      = "${var.app_name}-svc"
+    namespace = kubernetes_namespace.app.metadata[0].name
+    labels = {
+      app        = var.app_name
+      managed-by = "aida-terraform"
+    }
+  }
+  spec {
+    selector = {
+      app = var.app_name
+    }
+    port {
+      name        = "http"
+      port        = 80
+      target_port = var.container_port
+      protocol    = "TCP"
+    }
+    type = "ClusterIP"
+  }
+}
+
+resource "kubernetes_horizontal_pod_autoscaler_v2" "app" {
+  metadata {
+    name      = "${var.app_name}-hpa"
+    namespace = kubernetes_namespace.app.metadata[0].name
+  }
+  spec {
+    scale_target_ref {
+      api_version = "apps/v1"
+      kind        = "Deployment"
+      name        = kubernetes_deployment.app.metadata[0].name
+    }
+    min_replicas = var.replicas
+    max_replicas = var.replicas * 3
+
+    metric {
+      type = "Resource"
+      resource {
+        name = "cpu"
+        target {
+          type                = "Utilization"
+          average_utilization = 70
+        }
+      }
+    }
+
+    metric {
+      type = "Resource"
+      resource {
+        name = "memory"
+        target {
+          type                = "Utilization"
+          average_utilization = 80
+        }
+      }
+    }
+
+    behavior {
+      scale_down {
+        stabilization_window_seconds = 300
+      }
+      scale_up {
+        stabilization_window_seconds = 60
+      }
+    }
+  }
+}
+
+resource "kubernetes_pod_disruption_budget_v1" "app" {
+  metadata {
+    name      = "${var.app_name}-pdb"
+    namespace = kubernetes_namespace.app.metadata[0].name
+  }
+  spec {
+    min_available = "50%"
+    selector {
+      match_labels = {
+        app = var.app_name
+      }
+    }
+  }
+}''',
+
+        "variables.tf": '''# variables.tf — Paramètres configurables
+
+variable "app_name" {
+  description = "Nom de l'application"
+  type        = string
+  default     = "flask-app"
+}
+
+variable "namespace" {
+  description = "Namespace Kubernetes"
+  type        = string
+  default     = "aida-staging"
+}
+
+variable "environment" {
+  description = "Environnement cible (staging ou production)"
+  type        = string
+  default     = "staging"
+  validation {
+    condition     = contains(["staging", "production"], var.environment)
+    error_message = "L'environnement doit être staging ou production."
+  }
+}
+
+variable "image" {
+  description = "Image Docker complète avec tag (jamais latest en prod)"
+  type        = string
+}
+
+variable "replicas" {
+  description = "Nombre de replicas initial"
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.replicas >= 2
+    error_message = "Minimum 2 replicas pour la haute disponibilité."
+  }
+}
+
+variable "container_port" {
+  description = "Port sur lequel l'application écoute"
+  type        = number
+  default     = 5000
+}
+
+variable "strategy" {
+  description = "Stratégie de déploiement AIDA"
+  type        = string
+  default     = "ROLLING"
+}
+
+variable "kube_context" {
+  description = "Contexte kubectl à utiliser"
+  type        = string
+  default     = "minikube"
+}''',
+
+        "outputs.tf": '''# outputs.tf — Valeurs exportées après apply
+
+output "namespace" {
+  description = "Namespace Kubernetes créé"
+  value       = kubernetes_namespace.app.metadata[0].name
+}
+
+output "deployment_name" {
+  description = "Nom du Deployment Kubernetes"
+  value       = kubernetes_deployment.app.metadata[0].name
+}
+
+output "service_name" {
+  description = "Nom du Service Kubernetes"
+  value       = kubernetes_service.app.metadata[0].name
+}
+
+output "hpa_name" {
+  description = "Nom du HPA"
+  value       = kubernetes_horizontal_pod_autoscaler_v2.app.metadata[0].name
+}
+
+output "apply_command" {
+  description = "Commande pour vérifier le déploiement"
+  value       = "kubectl get pods -n ${kubernetes_namespace.app.metadata[0].name}"
+}'''
+    },
+
+    "fastapi": {
+        "main.tf": '''# main.tf — Infrastructure FastAPI sur Kubernetes
+terraform {
+  required_version = ">= 1.5"
+  required_providers {
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~> 2.23"
+    }
+  }
+}
+
+provider "kubernetes" {
+  config_path    = "~/.kube/config"
+  config_context = var.kube_context
+}
+
+resource "kubernetes_namespace" "app" {
+  metadata {
+    name = var.namespace
+    labels = {
+      app         = var.app_name
+      environment = var.environment
+      managed-by  = "aida-terraform"
+    }
+  }
+}
+
+resource "kubernetes_deployment" "app" {
+  metadata {
+    name      = var.app_name
+    namespace = kubernetes_namespace.app.metadata[0].name
+    labels = {
+      app        = var.app_name
+      managed-by = "aida-terraform"
+    }
+  }
+  spec {
+    replicas = var.replicas
+    strategy {
+      type = "RollingUpdate"
+      rolling_update {
+        max_surge       = 1
+        max_unavailable = 0
+      }
+    }
     selector {
       match_labels = { app = var.app_name }
     }
@@ -74,22 +357,29 @@ resource "kubernetes_deployment" "app" {
         container {
           name  = var.app_name
           image = var.image
-          port {
-            container_port = 5000
-          }
+          port  { container_port = var.container_port }
           resources {
             requests = { cpu = "100m", memory = "256Mi" }
             limits   = { cpu = "500m", memory = "512Mi" }
           }
           liveness_probe {
-            http_get {
-              path = "/health"
-              port = 5000
-            }
+            http_get { path = "/health", port = var.container_port }
             initial_delay_seconds = 30
             period_seconds        = 10
+            failure_threshold     = 3
+          }
+          readiness_probe {
+            http_get { path = "/health", port = var.container_port }
+            initial_delay_seconds = 5
+            period_seconds        = 5
+          }
+          security_context {
+            allow_privilege_escalation = false
+            run_as_non_root            = true
+            run_as_user                = 1000
           }
         }
+        termination_grace_period_seconds = 30
       }
     }
   }
@@ -97,51 +387,100 @@ resource "kubernetes_deployment" "app" {
 
 resource "kubernetes_service" "app" {
   metadata {
-    name      = var.app_name
+    name      = "${var.app_name}-svc"
     namespace = kubernetes_namespace.app.metadata[0].name
   }
   spec {
-    selector   = { app = var.app_name }
+    selector = { app = var.app_name }
     port {
+      name        = "http"
       port        = 80
-      target_port = 5000
+      target_port = var.container_port
     }
     type = "ClusterIP"
   }
-}''',
-        "variables.tf": '''variable "app_name"    { type = string, default = "flask-app" }
-variable "namespace"   { type = string, default = "default" }
-variable "environment" { type = string, default = "staging" }
-variable "image"       { type = string }
-variable "replicas"    { type = number, default = 2 }''',
-        "outputs.tf": '''output "service_name" {
-  value = kubernetes_service.app.metadata[0].name
 }
-output "namespace" {
-  value = kubernetes_namespace.app.metadata[0].name
-}'''
-    },
-    "express": {
-        "main.tf": '''# Infrastructure Node.js/Express — généré par AIDA A2
-terraform {
-  required_version = ">= 1.0"
-  required_providers {
-    kubernetes = { source = "hashicorp/kubernetes", version = "~> 2.0" }
+
+resource "kubernetes_horizontal_pod_autoscaler_v2" "app" {
+  metadata {
+    name      = "${var.app_name}-hpa"
+    namespace = kubernetes_namespace.app.metadata[0].name
+  }
+  spec {
+    scale_target_ref {
+      api_version = "apps/v1"
+      kind        = "Deployment"
+      name        = kubernetes_deployment.app.metadata[0].name
+    }
+    min_replicas = var.replicas
+    max_replicas = var.replicas * 3
+    metric {
+      type = "Resource"
+      resource {
+        name = "cpu"
+        target {
+          type                = "Utilization"
+          average_utilization = 70
+        }
+      }
+    }
   }
 }
-provider "kubernetes" { config_path = "~/.kube/config" }
 
+resource "kubernetes_pod_disruption_budget_v1" "app" {
+  metadata {
+    name      = "${var.app_name}-pdb"
+    namespace = kubernetes_namespace.app.metadata[0].name
+  }
+  spec {
+    min_available = "50%"
+    selector {
+      match_labels = { app = var.app_name }
+    }
+  }
+}''',
+
+        "variables.tf": '''variable "app_name"       { type = string, default = "fastapi-app" }
+variable "namespace"      { type = string, default = "aida-staging" }
+variable "environment"    { type = string, default = "staging" }
+variable "image"          { type = string }
+variable "replicas"       { type = number, default = 2 }
+variable "container_port" { type = number, default = 8000 }
+variable "strategy"       { type = string, default = "ROLLING" }
+variable "kube_context"   { type = string, default = "minikube" }''',
+
+        "outputs.tf": '''output "namespace"        { value = kubernetes_namespace.app.metadata[0].name }
+output "deployment_name" { value = kubernetes_deployment.app.metadata[0].name }
+output "service_name"    { value = kubernetes_service.app.metadata[0].name }'''
+    },
+
+    "express": {
+        "main.tf": '''# main.tf — Infrastructure Node.js/Express
+terraform {
+  required_version = ">= 1.5"
+  required_providers {
+    kubernetes = { source = "hashicorp/kubernetes", version = "~> 2.23" }
+  }
+}
+provider "kubernetes" {
+  config_path    = "~/.kube/config"
+  config_context = var.kube_context
+}
 resource "kubernetes_namespace" "app" {
   metadata {
     name = var.namespace
-    labels = { app = var.app_name, environment = var.environment }
+    labels = { app = var.app_name, environment = var.environment, managed-by = "aida-terraform" }
   }
 }
-
 resource "kubernetes_deployment" "app" {
-  metadata { name = var.app_name, namespace = kubernetes_namespace.app.metadata[0].name }
+  metadata {
+    name      = var.app_name
+    namespace = kubernetes_namespace.app.metadata[0].name
+    labels    = { app = var.app_name, managed-by = "aida-terraform" }
+  }
   spec {
     replicas = var.replicas
+    strategy { type = "RollingUpdate", rolling_update { max_surge = 1, max_unavailable = 0 } }
     selector { match_labels = { app = var.app_name } }
     template {
       metadata { labels = { app = var.app_name } }
@@ -149,62 +488,97 @@ resource "kubernetes_deployment" "app" {
         container {
           name  = var.app_name
           image = var.image
-          port  { container_port = 3000 }
+          port  { container_port = var.container_port }
           resources {
-            requests = { cpu = "100m", memory = "128Mi" }
-            limits   = { cpu = "500m", memory = "256Mi" }
+            requests = { cpu = "50m",  memory = "128Mi" }
+            limits   = { cpu = "300m", memory = "256Mi" }
           }
+          liveness_probe {
+            http_get { path = "/health", port = var.container_port }
+            initial_delay_seconds = 15
+            period_seconds        = 10
+            failure_threshold     = 3
+          }
+          readiness_probe {
+            http_get { path = "/health", port = var.container_port }
+            initial_delay_seconds = 5
+            period_seconds        = 5
+          }
+          env { name = "NODE_ENV", value = var.environment }
+          env { name = "PORT",     value = tostring(var.container_port) }
+          security_context { allow_privilege_escalation = false, run_as_non_root = true, run_as_user = 1000 }
         }
+        termination_grace_period_seconds = 30
       }
     }
   }
+}
+resource "kubernetes_service" "app" {
+  metadata { name = "${var.app_name}-svc", namespace = kubernetes_namespace.app.metadata[0].name }
+  spec {
+    selector = { app = var.app_name }
+    port { name = "http", port = 80, target_port = var.container_port }
+    type = "ClusterIP"
+  }
+}
+resource "kubernetes_horizontal_pod_autoscaler_v2" "app" {
+  metadata { name = "${var.app_name}-hpa", namespace = kubernetes_namespace.app.metadata[0].name }
+  spec {
+    scale_target_ref { api_version = "apps/v1", kind = "Deployment", name = kubernetes_deployment.app.metadata[0].name }
+    min_replicas = var.replicas
+    max_replicas = var.replicas * 3
+    metric {
+      type = "Resource"
+      resource { name = "cpu", target { type = "Utilization", average_utilization = 70 } }
+    }
+  }
+}
+resource "kubernetes_pod_disruption_budget_v1" "app" {
+  metadata { name = "${var.app_name}-pdb", namespace = kubernetes_namespace.app.metadata[0].name }
+  spec { min_available = "50%", selector { match_labels = { app = var.app_name } } }
 }''',
-        "variables.tf": '''variable "app_name"    { type = string, default = "express-app" }
-variable "namespace"   { type = string, default = "default" }
-variable "environment" { type = string, default = "staging" }
-variable "image"       { type = string }
-variable "replicas"    { type = number, default = 2 }''',
-        "outputs.tf": '''output "namespace" { value = kubernetes_namespace.app.metadata[0].name }'''
+        "variables.tf": '''variable "app_name"       { type = string, default = "express-app" }
+variable "namespace"      { type = string, default = "aida-staging" }
+variable "environment"    { type = string, default = "staging" }
+variable "image"          { type = string }
+variable "replicas"       { type = number, default = 2 }
+variable "container_port" { type = number, default = 3000 }
+variable "strategy"       { type = string, default = "ROLLING" }
+variable "kube_context"   { type = string, default = "minikube" }''',
+        "outputs.tf": '''output "namespace"        { value = kubernetes_namespace.app.metadata[0].name }
+output "deployment_name" { value = kubernetes_deployment.app.metadata[0].name }
+output "service_name"    { value = kubernetes_service.app.metadata[0].name }'''
     }
 }
 
 
-async def _generate_terraform_with_llm(
-    language: str,
-    framework: str,
-    environment: str,
-    strategy: str,
-    rag_context: str
-) -> dict:
-    """
-    Génère le code Terraform avec qwen2.5-coder:7b via LangChain.
-    Le contexte RAG enrichit le prompt avec des exemples validés.
-    """
+async def _generate_terraform_with_llm(language, framework, environment, strategy, rag_context):
     prompt = f"""Génère du code Terraform pour cette application.
 
 Langage : {language}
 Framework : {framework}
 Environnement : {environment}
-Stratégie de déploiement : {strategy}
+Stratégie : {strategy}
 
-Exemples similaires du RAG (utilise-les comme référence) :
-{rag_context if rag_context else "Aucun exemple trouvé — génère selon les best practices."}
+Contexte RAG :
+{rag_context if rag_context else "Génère selon les best practices HashiCorp 2024."}
 
-Génère les 3 fichiers Terraform en JSON :
+OBLIGATOIRE dans le code généré :
+- Block terraform {{ required_version et required_providers }}
+- Resource limits ET requests (cpu et memory)
+- Liveness ET readiness probes sur port correct ({5000 if language == "python" else 3000})
+- SecurityContext (runAsNonRoot: true, allowPrivilegeEscalation: false)
+- HPA avec CPU 70% et memory 80%
+- PodDisruptionBudget minAvailable 50%
+- Namespace dédié aida-{environment}
+
+Réponds en JSON :
 {{
-  "main_tf": "contenu complet de main.tf",
-  "variables_tf": "contenu complet de variables.tf",
-  "outputs_tf": "contenu complet de outputs.tf",
-  "description": "ce que cette infra crée"
-}}
-
-Requirements :
-- Namespace Kubernetes dédié avec labels
-- Deployment avec resource limits (CPU et memory)
-- Service de type ClusterIP
-- Liveness et readiness probes
-- Labels de traçabilité (managed_by: aida-terraform)
-- Commentaires explicatifs"""
+  "main_tf": "contenu main.tf complet",
+  "variables_tf": "contenu variables.tf",
+  "outputs_tf": "contenu outputs.tf",
+  "description": "description courte"
+}}"""
 
     return await invoke_json_llm(
         agent_name="infrastructure",
@@ -216,12 +590,6 @@ Requirements :
 
 
 async def run(task: dict) -> dict:
-    """
-    Point d'entrée de l'Agent A2 Infrastructure.
-
-    task contient :
-        language, framework, environment, strategy
-    """
     params = task.get("params", {})
     language = params.get("language", "python")
     framework = params.get("framework", "flask")
@@ -231,10 +599,10 @@ async def run(task: dict) -> dict:
 
     logger.info("a2_infra_start",
                 deployment_id=deployment_id,
-                framework=framework,
-                environment=environment)
+                environment=environment,
+                framework=framework)
 
-    # ── Étape 1 : Interroger le RAG ──────────────────────────────────────────
+    # RAG
     rag_context = ""
     try:
         rag_results = await search_rag(
@@ -248,7 +616,7 @@ async def run(task: dict) -> dict:
     except Exception as e:
         logger.warning("a2_rag_failed", error=str(e))
 
-    # ── Étape 2 : Générer avec LLM ───────────────────────────────────────────
+    # LLM
     terraform_files = None
     try:
         terraform_files = await _generate_terraform_with_llm(
@@ -258,7 +626,7 @@ async def run(task: dict) -> dict:
     except Exception as e:
         logger.warning("a2_llm_failed", error=str(e))
 
-    # ── Étape 3 : Fallback template si LLM échoue ────────────────────────────
+    # Fallback template corrigé
     if not terraform_files:
         template_key = framework if framework in TERRAFORM_TEMPLATES else "flask"
         template = TERRAFORM_TEMPLATES[template_key]
@@ -266,11 +634,10 @@ async def run(task: dict) -> dict:
             "main_tf": template["main.tf"],
             "variables_tf": template["variables.tf"],
             "outputs_tf": template["outputs.tf"],
-            "description": f"Infrastructure {framework} générée par template"
+            "description": f"Infrastructure {framework} générée par template corrigé"
         }
         logger.info("a2_template_fallback", framework=framework)
 
-    # ── Résultat ──────────────────────────────────────────────────────────────
     result = {
         "status": "COMPLETED",
         "agent": "A2",

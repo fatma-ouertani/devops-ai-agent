@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: flask-app-svc
+  namespace: aida-staging
+  labels:
+    app: flask-app
+    managed-by: aida
+spec:
+  selector:
+    app: flask-app
+  ports:
+  - name: http
+    port: 80
+    targetPort: 5000
+    protocol: TCP
+  type: ClusterIP

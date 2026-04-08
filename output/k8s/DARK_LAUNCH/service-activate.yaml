@@ -1,0 +1,23 @@
+# CE FICHIER N'EST PAS APPLIQUÉ AUTOMATIQUEMENT
+# L'appliquer manuellement active le trafic utilisateur (décision humaine)
+# kubectl apply -f service-activate.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: flask-app-svc
+  namespace: aida-staging
+  labels:
+    app: flask-app
+    managed-by: aida
+  annotations:
+    aida.io/warning: "Appliquer ce fichier expose les utilisateurs à la nouvelle version"
+spec:
+  selector:
+    app: flask-app
+    version: dark
+  ports:
+  - name: http
+    port: 80
+    targetPort: 5000
+    protocol: TCP
+  type: ClusterIP
