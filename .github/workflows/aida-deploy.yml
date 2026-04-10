@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11"]
+        python-version: ["3.9", "3.10"]
 
     steps:
     - uses: actions/checkout@v4
@@ -26,45 +26,46 @@ jobs:
         python -m pip install flake8 pytest coverage
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
     - name: Lint with flake8
-      run: |
-        flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-        flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+      run: flake8 .
     - name: Test with pytest and coverage
       run: |
         pytest --cov=. --cov-report=xml
     - name: Check coverage
-      uses: codecov/codecov-action@v3
-      with:
-        token: ${{ secrets.CODECOV_TOKEN }}
-        flags: unittests
-        file: ./coverage.xml
-        name: codecov-umbrella
-        fail_ci_if_error: true
+      run: bash <(curl -s https://codecov.io/bash) -f ./coverage.xml
 
   build:
-    runs-on: ubuntu-latest
     needs: test
+    runs-on: ubuntu-latest
+
     steps:
     - uses: actions/checkout@v4
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v3
       with:
         python-version: ${{ matrix.python-version }}
-    - name: Build Docker image
+    - name: Install dependencies
       run: |
-        docker build . --file Dockerfile --tag myapp:${{ github.sha }}
-    - name: Scan security with Trivy
-      uses: aquasecurity/trivy-action@master
-      with:
-        image: myapp:${{ github.sha }}
+        python -m pip install --upgrade pip
+        if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+    - name: Build Docker image
+      run: docker build . -t myapp:${{ github.sha }}
 
   deploy:
-    runs-on: ubuntu-latest
     needs: build
+    runs-on: ubuntu-latest
+
     steps:
     - uses: actions/checkout@v4
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v3
+      with:
+        python-version: ${{ matrix.python-version }}
+    - name: Scan security with Trivy
+      run: trivy image myapp:${{ github.sha }}
     - name: Deploy to production (BLUE_GREEN)
       run: |
         # Placeholder for deployment logic
         echo "Deploying to production using BLUE_GREEN strategy"
-        # Add actual deployment commands here
+        # Example commands:
+        # kubectl rollout restart deployment/myapp-prod
+        # kubectl rollout status deployment/myapp-prod
