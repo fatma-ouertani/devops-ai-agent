@@ -68,7 +68,7 @@ jobs:
 
       - name: Tests avec coverage
         run: |
-          pytest --cov=. --cov-report=xml -p asyncio_mode=auto || echo "Tests termines"
+          pytest --cov=. --cov-report=xml --asyncio-mode=auto || echo "Tests termines"
         env:
           FLASK_ENV: testing
 
@@ -211,7 +211,7 @@ jobs:
           pip install -r requirements.txt
           pip install pytest pytest-cov pytest-asyncio httpx
       - name: Tests avec coverage
-        run: pytest --cov=. --cov-report=xml -p asyncio_mode=auto || echo "Tests termines"
+        run: pytest --cov=. --cov-report=xml --asyncio-mode=auto || echo "Tests termines"
 
   build:
     name: Build et scan Docker
