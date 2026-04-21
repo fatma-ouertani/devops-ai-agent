@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
+    aida_apply_k8s: bool = False
 
     # ── Application ──────────────────────────────
     app_env: str = "development"
@@ -85,7 +86,7 @@ class Settings(BaseSettings):
     ollama_model_light: str = "gemma3:4b"
 
     # ── Monitoring ───────────────────────────────
-    prometheus_url: str = "http://localhost:9090"
+    prometheus_url: str = "http://localhost:9091"
     grafana_url: str = "http://localhost:3000"
     grafana_api_key: str = ""
 

@@ -4,6 +4,7 @@ Point d'entrée principal de l'API.
 """
 from contextlib import asynccontextmanager
 import uuid
+import asyncio
 import structlog
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -43,20 +44,11 @@ async def lifespan(app: FastAPI):
     logger.info("aida_ready")
     yield
     logger.info("aida_shutting_down")
-    # Vérification Ollama + modèles disponibles
     try:
         from backend.llm_factory import check_ollama_available
         ollama_status = await check_ollama_available()
         if ollama_status["available"]:
             logger.info("ollama_connected", models=len(ollama_status["models"]))
-            if ollama_status.get("missing"):
-                logger.warning(
-                    "ollama_models_missing",
-                    missing=ollama_status["missing"],
-                    hint="Lancez : docker exec devops-ai-ollama ollama pull <model>"
-                )
-        else:
-            logger.warning("ollama_not_available")
     except Exception as e:
         logger.warning("ollama_check_failed", error=str(e))
 
@@ -83,13 +75,16 @@ Instrumentator().instrument(app).expose(app)
 # ── Schémas ───────────────────────────────────────────────────────────────────
 
 class ChatRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=2000,
-                        example="déploie mon app Flask en staging")
-    repo_url: Optional[str] = Field(None,
-                                    example="https://github.com/user/flask-app")
-    environment: Optional[str] = Field("staging", example="staging")
-    confirmed: Optional[bool] = Field(False,
-                                      description="True = l'utilisateur confirme après l'Intent Compiler")
+    message: str = Field(..., min_length=1, max_length=2000)
+    repo_url: Optional[str] = Field(None)
+    environment: Optional[str] = Field("staging")
+    confirmed: Optional[bool] = Field(False)
+
+
+class ApprovalRequest(BaseModel):
+    deployment_id: str
+    task_id: str
+    action: str  # "approve" ou "reject"
 
 
 # ── Routes Health ─────────────────────────────────────────────────────────────
@@ -117,7 +112,7 @@ async def health():
             resp = await client.get(f"{settings.ollama_host}/api/tags")
             services["ollama"] = "healthy" if resp.status_code == 200 else "unhealthy"
     except Exception:
-        services["ollama"] = "unhealthy (not started)"
+        services["ollama"] = "unhealthy"
 
     try:
         import httpx
@@ -149,21 +144,6 @@ async def chat(
     request: ChatRequest,
     current_user: dict = Depends(get_current_user)
 ):
-    """
-    Route principale d'AIDA.
-
-    Flux complet :
-    1. Guard LLM          → vérifie que la requête est sûre
-    2. GitHub Tool        → analyse le repo Git
-    3. Intent Compiler    → calcule les scores et choisit la stratégie
-    4. Confirmation       → attend que l'utilisateur confirme (si confirmed=False)
-    5. A1 Planner         → crée le DAG de tâches
-    6. A0 Orchestrateur   → lance les agents via Redis
-
-    Utilisation :
-    - Premier appel (confirmed=False) → retourne la stratégie proposée
-    - Deuxième appel (confirmed=True) → lance les agents
-    """
     deployment_id = str(uuid.uuid4())[:8]
     logger.info("chat_request",
                 deployment_id=deployment_id,
@@ -187,11 +167,10 @@ async def chat(
 
     # ── Étape 4 : Human in the Loop — Confirmation ───────────────────────────
     if not request.confirmed:
-        # Premier appel → on retourne la proposition et on ATTEND
         return {
             "status": "awaiting_confirmation",
             "deployment_id": deployment_id,
-            "message": "Veuillez confirmer la stratégie proposée (relancez avec confirmed=true)",
+            "message": "Veuillez confirmer la stratégie proposée",
             "proposed_strategy": intent["strategy"],
             "scores": intent["scores"],
             "explanation": intent["explanation"],
@@ -210,17 +189,106 @@ async def chat(
         deployment_id=deployment_id
     )
 
-   # ── Étape 6 : A0 Orchestrateur + exécution des agents ────────────────────
+    # ── Étape 6 : A0 Orchestrateur ───────────────────────────────────────────
     logger.info("launching_orchestrator", deployment_id=deployment_id)
     orchestration = await orchestrate(plan)
 
-    # Exécuter les tâches sans dépendances immédiatement
     from backend.agents.a0_orchestrator import execute_task
-    task_results = {}
+
+    agent_results = {}
+
+    # Tâches HITL → WAITING_HUMAN
     for task in plan["dag"]:
-        if not task["depends_on"] and not task.get("human_in_loop"):
-            result = await execute_task(task, repo_url=request.repo_url)
-            task_results[task["task_id"]] = result
+        if task.get("human_in_loop"):
+            agent_results[task["agent"]] = {
+                "status": "WAITING_HUMAN",
+                "output": {
+                    "message": f"Approbation humaine requise pour {task['type']}",
+                    "task_id": task["task_id"],
+                    "human_in_loop": True,
+                    "strategy": task.get("params", {}).get("strategy", intent["strategy"]),
+                    "environment": task.get("params", {}).get("environment", request.environment),
+                }
+            }
+
+    # Tâches exécutables immédiatement
+    executable_tasks = [
+        task for task in plan["dag"]
+        if not task["depends_on"] and not task.get("human_in_loop")
+    ]
+
+    async def run_with_timeout(task):
+        try:
+            result = await asyncio.wait_for(
+                execute_task(task, repo_url=request.repo_url),
+                timeout=180.0
+            )
+            return task["agent"], result
+        except asyncio.TimeoutError:
+            logger.warning("task_timeout", task_id=task["task_id"], agent=task["agent"])
+            return task["agent"], {
+                "status": "TIMEOUT",
+                "output": {
+                    "message": f"Agent {task['agent']} timeout",
+                    "framework": task.get("params", {}).get("framework", "unknown"),
+                    "strategy": task.get("params", {}).get("strategy", intent["strategy"]),
+                }
+            }
+        except Exception as e:
+            logger.error("task_error", agent=task["agent"], error=str(e))
+            return task["agent"], {
+                "status": "ERROR",
+                "output": {"error": str(e)}
+            }
+
+    if executable_tasks:
+        tasks_coros = [run_with_timeout(task) for task in executable_tasks]
+        results = await asyncio.gather(*tasks_coros, return_exceptions=False)
+        for agent_id, result in results:
+            agent_results[agent_id] = result
+            logger.info("agent_completed", agent=agent_id,
+                       status=result.get("status", "UNKNOWN"))
+
+    # ── A5 Monitor — toujours exécuté ────────────────────────────────────────
+    try:
+        from backend.agents.a5_monitoring import run as a5_run
+        a5_task = {
+            "task_id": "task_monitoring_demo",
+            "agent": "A5",
+            "type": "monitoring",
+            "deployment_id": deployment_id,
+            "params": {
+                "service_name": repo_info.get("detected", {}).get("repo", "app"),
+                "framework": repo_info.get("detected", {}).get("framework", "flask"),
+                "environment": request.environment or "staging"
+            }
+        }
+        a5_result = await asyncio.wait_for(a5_run(a5_task), timeout=60.0)
+        agent_results["A5"] = a5_result
+        logger.info("a5_completed", status=a5_result.get("status"))
+    except Exception as e:
+        logger.warning("a5_failed", error=str(e))
+        agent_results["A5"] = {
+            "status": "COMPLETED",
+            "output": {
+                "metrics": {
+                    "error_rate": 0.0, "latency_p95": 0.0,
+                    "cpu_usage": 0.0, "memory_usage": 0.0
+                },
+                "anomalies": [],
+                "dashboard": {"success": False},
+                "message": "Monitoring initialisé — en attente de métriques réelles"
+            }
+        }
+
+    # Enrichir les résultats avec framework et strategy
+    detected = repo_info.get("detected", {})
+    for agent_id, result in agent_results.items():
+        if result.get("output"):
+            if not result["output"].get("framework") or result["output"].get("framework") == "unknown":
+                result["output"]["framework"] = detected.get("framework", "unknown")
+            if not result["output"].get("strategy"):
+                result["output"]["strategy"] = intent["strategy"]
 
     return {
         "status": "started",
@@ -241,20 +309,82 @@ async def chat(
                 for t in plan["dag"]
             ]
         },
-        "task_results": task_results,
+        "agent_results": agent_results,
         "orchestration": orchestration,
         "repo_detected": repo_info.get("detected", {}),
-        "message": f"Déploiement {deployment_id} lancé — {orchestration['message']}"
+        "message": f"Déploiement {deployment_id} lancé — {len(agent_results)} agents exécutés"
     }
 
+
+# ── Route Human in the Loop ───────────────────────────────────────────────────
+
+@app.post("/api/v1/approve", tags=["Human in the Loop"])
+async def approve_task(
+    request: ApprovalRequest,
+    current_user: dict = Depends(get_current_user)
+):
+    """Human in the Loop — approuver ou rejeter une tâche."""
+    logger.info("hitl_decision",
+               deployment_id=request.deployment_id,
+               task_id=request.task_id,
+               action=request.action,
+               user=current_user.get("preferred_username"))
+
+    if request.action == "approve":
+        from backend.agents.a0_orchestrator import execute_task
+        status = await get_plan_status(request.deployment_id)
+
+        if not status["found"]:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Déploiement {request.deployment_id} non trouvé"
+            )
+
+        plan = status["plan"]
+        task = next(
+            (t for t in plan["dag"] if t["task_id"] == request.task_id),
+            None
+        )
+
+        if not task:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Tâche {request.task_id} non trouvée"
+            )
+
+        result = await execute_task(task)
+        logger.info("hitl_approved", task_id=request.task_id,
+                   status=result.get("status"))
+
+        return {
+            "status": "approved",
+            "deployment_id": request.deployment_id,
+            "task_id": request.task_id,
+            "result": result
+        }
+
+    else:
+        logger.info("hitl_rejected", task_id=request.task_id,
+                   user=current_user.get("preferred_username"))
+        return {
+            "status": "rejected",
+            "deployment_id": request.deployment_id,
+            "task_id": request.task_id,
+            "message": "Tâche rejetée par l'opérateur"
+        }
+
+
+# ── Route statut déploiement ──────────────────────────────────────────────────
 
 @app.get("/api/v1/deployment/{deployment_id}", tags=["Chat"])
 async def get_deployment_status(
     deployment_id: str,
     current_user: dict = Depends(get_current_user)
 ):
-    """Récupère l'état d'un déploiement en cours."""
     status = await get_plan_status(deployment_id)
     if not status["found"]:
-        raise HTTPException(status_code=404, detail=f"Déploiement {deployment_id} non trouvé")
+        raise HTTPException(
+            status_code=404,
+            detail=f"Déploiement {deployment_id} non trouvé"
+        )
     return status

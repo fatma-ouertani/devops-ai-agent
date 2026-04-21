@@ -1,14 +1,14 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: flask-app-svc
+  name: fastapi-app-svc
   namespace: aida-staging
   labels:
-    app: flask-app
+    app: fastapi-app
     managed-by: aida
 spec:
   selector:
-    app: flask-app
+    app: fastapi-app
   ports:
   - name: http
     port: 80

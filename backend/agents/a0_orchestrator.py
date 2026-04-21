@@ -81,7 +81,7 @@ async def orchestrate(plan: dict) -> dict:
         await r.set(
             f"aida:plan:{deployment_id}",
             json.dumps(plan),
-            ex=3600  # expire après 1 heure
+            ex=86400  # expire après 1 heure
         )
 
         # Trouver et publier les tâches sans dépendances
@@ -103,7 +103,7 @@ async def orchestrate(plan: dict) -> dict:
                 "task_states": task_states,
                 "published_at": datetime.now().isoformat()
             }),
-            ex=3600
+            ex=86400
         )
 
         logger.info("orchestrator_initial_tasks_published",

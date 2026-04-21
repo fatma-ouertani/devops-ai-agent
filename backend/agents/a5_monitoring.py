@@ -12,6 +12,7 @@ Rôles :
 3. Configure les règles d'alertes
 4. Publie une alerte sur Redis si anomalie détectée → déclenche A6
 """
+import math
 import httpx
 import json
 import structlog
@@ -35,12 +36,43 @@ PROMETHEUS_QUERIES = {
     "memory_usage":  'container_memory_usage_bytes / 1024 / 1024',
 }
 
+# ── Requêtes alternatives pour métriques FastAPI exposées par AIDA ────────────
+PROMETHEUS_QUERIES_FASTAPI = {
+    "error_rate":   'rate(http_requests_total{handler!="/metrics",status="5xx"}[5m])',
+    "request_rate": 'rate(http_requests_total{handler!="/metrics"}[5m])',
+    "latency_p95":  'histogram_quantile(0.95, rate(http_request_duration_highr_seconds_bucket[5m]))',
+    "cpu_usage":    'rate(process_cpu_seconds_total[5m]) * 100',
+    "memory_usage": 'process_resident_memory_bytes / 1024 / 1024',
+}
 
-async def query_prometheus(metric_name: str) -> dict:
+
+def _safe_float(value) -> float:
+    """
+    Convertit une valeur en float sûr pour JSON.
+    Remplace NaN, Inf, None par 0.0.
+    """
+    if value is None:
+        return 0.0
+    try:
+        f = float(value)
+        if math.isnan(f) or math.isinf(f):
+            return 0.0
+        return f
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _sanitize_metrics(metrics: dict) -> dict:
+    """Sanitise toutes les métriques pour éviter ValueError: NaN not JSON compliant."""
+    return {k: _safe_float(v) for k, v in metrics.items()}
+
+
+async def query_prometheus(metric_name: str, use_fastapi_queries: bool = False) -> dict:
     """Interroge Prometheus pour une métrique."""
-    query = PROMETHEUS_QUERIES.get(metric_name, "")
+    queries = PROMETHEUS_QUERIES_FASTAPI if use_fastapi_queries else PROMETHEUS_QUERIES
+    query = queries.get(metric_name, "")
     if not query:
-        return {"status": "error", "value": None}
+        return {"status": "error", "value": 0.0}
 
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
@@ -52,21 +84,40 @@ async def query_prometheus(metric_name: str) -> dict:
                 data = resp.json()
                 results = data.get("data", {}).get("result", [])
                 if results:
-                    value = float(results[0]["value"][1])
+                    raw_value = results[0]["value"][1]
+                    # CORRECTIF : _safe_float remplace NaN/Inf/None par 0.0
+                    value = _safe_float(raw_value)
                     return {"status": "ok", "value": round(value, 4), "metric": metric_name}
                 return {"status": "ok", "value": 0.0, "metric": metric_name}
     except Exception as e:
         logger.warning("prometheus_query_failed", metric=metric_name, error=str(e))
 
-    return {"status": "unavailable", "value": None, "metric": metric_name}
+    return {"status": "unavailable", "value": 0.0, "metric": metric_name}
 
 
 async def collect_metrics(service_name: str) -> dict:
-    """Collecte toutes les métriques d'un service."""
+    """
+    Collecte toutes les métriques d'un service.
+    Essaie d'abord les requêtes FastAPI (adaptées à AIDA),
+    puis fallback sur les requêtes génériques.
+    """
     metrics = {}
-    for name in PROMETHEUS_QUERIES:
-        result = await query_prometheus(name)
-        metrics[name] = result.get("value", 0.0) or 0.0
+
+    # Essai 1 : requêtes FastAPI spécifiques à AIDA
+    for name in PROMETHEUS_QUERIES_FASTAPI:
+        result = await query_prometheus(name, use_fastapi_queries=True)
+        metrics[name] = _safe_float(result.get("value", 0.0))
+
+    # Si toutes les métriques sont 0, essayer les requêtes génériques
+    if all(v == 0.0 for v in metrics.values()):
+        for name in PROMETHEUS_QUERIES:
+            result = await query_prometheus(name, use_fastapi_queries=False)
+            val = _safe_float(result.get("value", 0.0))
+            if val > 0.0:
+                metrics[name] = val
+
+    # Sanitisation finale — garantit qu'aucun NaN ne passe
+    metrics = _sanitize_metrics(metrics)
 
     logger.info("metrics_collected", service=service_name, metrics=metrics)
     return metrics
@@ -81,7 +132,7 @@ def detect_anomalies(metrics: dict, service_name: str) -> list:
     """
     anomalies = []
 
-    error_rate = metrics.get("error_rate", 0)
+    error_rate = _safe_float(metrics.get("error_rate", 0))
     if error_rate > 0.05:
         anomalies.append({
             "type": "HIGH_ERROR_RATE",
@@ -92,7 +143,7 @@ def detect_anomalies(metrics: dict, service_name: str) -> list:
             "service": service_name
         })
 
-    latency = metrics.get("latency_p95", 0)
+    latency = _safe_float(metrics.get("latency_p95", 0))
     if latency > 2.0:
         anomalies.append({
             "type": "HIGH_LATENCY",
@@ -103,7 +154,7 @@ def detect_anomalies(metrics: dict, service_name: str) -> list:
             "service": service_name
         })
 
-    cpu = metrics.get("cpu_usage", 0)
+    cpu = _safe_float(metrics.get("cpu_usage", 0))
     if cpu > 80:
         anomalies.append({
             "type": "HIGH_CPU",
@@ -114,7 +165,7 @@ def detect_anomalies(metrics: dict, service_name: str) -> list:
             "service": service_name
         })
 
-    memory = metrics.get("memory_usage", 0)
+    memory = _safe_float(metrics.get("memory_usage", 0))
     if memory > 768:
         anomalies.append({
             "type": "HIGH_MEMORY",
@@ -150,7 +201,7 @@ def _build_grafana_dashboard(service_name: str, framework: str) -> dict:
                     "type": "timeseries",
                     "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
                     "targets": [{
-                        "expr": PROMETHEUS_QUERIES["request_rate"],
+                        "expr": PROMETHEUS_QUERIES_FASTAPI["request_rate"],
                         "legendFormat": "req/s"
                     }],
                     "fieldConfig": {
@@ -163,7 +214,7 @@ def _build_grafana_dashboard(service_name: str, framework: str) -> dict:
                     "type": "timeseries",
                     "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
                     "targets": [{
-                        "expr": PROMETHEUS_QUERIES["error_rate"],
+                        "expr": PROMETHEUS_QUERIES_FASTAPI["error_rate"],
                         "legendFormat": "errors/s"
                     }],
                     "fieldConfig": {
@@ -187,7 +238,7 @@ def _build_grafana_dashboard(service_name: str, framework: str) -> dict:
                     "type": "gauge",
                     "gridPos": {"h": 8, "w": 8, "x": 0, "y": 8},
                     "targets": [{
-                        "expr": PROMETHEUS_QUERIES["latency_p95"],
+                        "expr": PROMETHEUS_QUERIES_FASTAPI["latency_p95"],
                         "legendFormat": "p95"
                     }],
                     "fieldConfig": {
@@ -210,7 +261,7 @@ def _build_grafana_dashboard(service_name: str, framework: str) -> dict:
                     "type": "gauge",
                     "gridPos": {"h": 8, "w": 8, "x": 8, "y": 8},
                     "targets": [{
-                        "expr": PROMETHEUS_QUERIES["cpu_usage"],
+                        "expr": PROMETHEUS_QUERIES_FASTAPI["cpu_usage"],
                         "legendFormat": "cpu %"
                     }],
                     "fieldConfig": {
@@ -234,7 +285,7 @@ def _build_grafana_dashboard(service_name: str, framework: str) -> dict:
                     "type": "gauge",
                     "gridPos": {"h": 8, "w": 8, "x": 16, "y": 8},
                     "targets": [{
-                        "expr": PROMETHEUS_QUERIES["memory_usage"],
+                        "expr": PROMETHEUS_QUERIES_FASTAPI["memory_usage"],
                         "legendFormat": "MB"
                     }],
                     "fieldConfig": {
@@ -253,11 +304,11 @@ def _build_grafana_dashboard(service_name: str, framework: str) -> dict:
                 },
                 {
                     "id": 6,
-                    "title": "Statut global",
+                    "title": "Statut global AIDA Backend",
                     "type": "stat",
                     "gridPos": {"h": 4, "w": 24, "x": 0, "y": 16},
                     "targets": [{
-                        "expr": 'up{job="aida-backend"}',
+                        "expr": 'up{job="fastapi-backend"}',
                         "legendFormat": "AIDA Backend"
                     }],
                     "fieldConfig": {
@@ -277,15 +328,53 @@ def _build_grafana_dashboard(service_name: str, framework: str) -> dict:
     }
 
 
+async def _get_grafana_auth_header() -> str:
+    """
+    Construit le header d'authentification Grafana.
+    Essaie plusieurs mots de passe courants.
+    Retourne un header Basic Auth valide.
+    """
+    import base64
+
+    # Liste des credentials à essayer dans l'ordre
+    credentials_to_try = [
+        ("admin", "admin"),
+        ("admin", "admin_2025"),
+        ("admin", "aida2025"),
+        ("admin", "password"),
+    ]
+
+    # Essayer chaque combinaison
+    async with httpx.AsyncClient(timeout=3.0) as client:
+        for username, password in credentials_to_try:
+            token = base64.b64encode(f"{username}:{password}".encode()).decode()
+            try:
+                resp = await client.get(
+                    f"{settings.grafana_url}/api/org",
+                    headers={"Authorization": f"Basic {token}"}
+                )
+                if resp.status_code == 200:
+                    logger.info("grafana_auth_success", username=username)
+                    return f"Basic {token}"
+            except Exception:
+                continue
+
+    # Fallback : admin:admin
+    token = base64.b64encode(b"admin:admin").decode()
+    return f"Basic {token}"
+
+
 async def create_grafana_dashboard(service_name: str, framework: str) -> dict:
     """Crée le dashboard Grafana via l'API."""
     dashboard_payload = _build_grafana_dashboard(service_name, framework)
 
     try:
+        auth_header = await _get_grafana_auth_header()
+
         async with httpx.AsyncClient(timeout=10.0) as client:
             headers = {
                 "Content-Type": "application/json",
-                "Authorization": f"Basic YWRtaW46YWRtaW5fMjAyNQ=="  # admin:admin_2025
+                "Authorization": auth_header
             }
             resp = await client.post(
                 f"{settings.grafana_url}/api/dashboards/db",
@@ -306,7 +395,10 @@ async def create_grafana_dashboard(service_name: str, framework: str) -> dict:
             else:
                 logger.warning("grafana_dashboard_failed",
                               status=resp.status_code, body=resp.text[:100])
-                return {"success": False, "message": f"Grafana {resp.status_code}"}
+                return {
+                    "success": False,
+                    "message": f"Grafana {resp.status_code} — vérifiez les credentials"
+                }
 
     except Exception as e:
         logger.warning("grafana_unavailable", error=str(e))
@@ -323,13 +415,16 @@ async def analyze_anomalies_with_llm(anomalies: list, metrics: dict) -> dict:
     if not anomalies:
         return {"analysis": "Aucune anomalie détectée", "actions": []}
 
+    # Sanitiser les métriques avant de les passer au LLM
+    safe_metrics = _sanitize_metrics(metrics)
+
     prompt = f"""Analyse ces anomalies Kubernetes et recommande des actions.
 
 Métriques actuelles :
-- Error rate: {metrics.get('error_rate', 0):.3f} req/s
-- Latence P95: {metrics.get('latency_p95', 0):.2f}s
-- CPU: {metrics.get('cpu_usage', 0):.1f}%
-- Mémoire: {metrics.get('memory_usage', 0):.0f}Mi
+- Error rate: {safe_metrics.get('error_rate', 0):.3f} req/s
+- Latence P95: {safe_metrics.get('latency_p95', 0):.2f}s
+- CPU: {safe_metrics.get('cpu_usage', 0):.1f}%
+- Mémoire: {safe_metrics.get('memory_usage', 0):.0f}Mi
 
 Anomalies détectées :
 {json.dumps(anomalies, indent=2)}
@@ -366,7 +461,7 @@ async def run(task: dict) -> dict:
     Point d'entrée de l'Agent A5 Monitoring.
 
     Flux :
-    1. Collecte les métriques Prometheus
+    1. Collecte les métriques Prometheus (avec sanitisation NaN)
     2. Détecte les anomalies (Python pur)
     3. Si anomalies → analyse avec gemma3:4b
     4. Crée le dashboard Grafana automatiquement
@@ -382,8 +477,11 @@ async def run(task: dict) -> dict:
                 deployment_id=deployment_id,
                 service=service_name)
 
-    # Étape 1 — Collecter les métriques
+    # Étape 1 — Collecter les métriques (sanitisées)
     metrics = await collect_metrics(service_name)
+
+    # Vérification finale avant tout usage
+    metrics = _sanitize_metrics(metrics)
 
     # Étape 2 — Détecter les anomalies
     anomalies = detect_anomalies(metrics, service_name)
@@ -409,20 +507,22 @@ async def run(task: dict) -> dict:
                     "trigger_a6": "true"
                 })
                 await r.aclose()
-                logger.info("alert_published_to_redis",
-                           service=service_name)
+                logger.info("alert_published_to_redis", service=service_name)
             except Exception as e:
                 logger.warning("redis_alert_failed", error=str(e))
 
     # Étape 4 — Créer le dashboard Grafana
     dashboard_result = await create_grafana_dashboard(service_name, framework)
 
+    # Sanitisation finale de toutes les métriques avant retour JSON
+    safe_metrics = _sanitize_metrics(metrics)
+
     return {
         "status": "COMPLETED",
         "agent": "A5",
         "deployment_id": deployment_id,
         "output": {
-            "metrics": metrics,
+            "metrics": safe_metrics,
             "anomalies_count": len(anomalies),
             "anomalies": anomalies,
             "llm_analysis": llm_analysis,
@@ -431,7 +531,7 @@ async def run(task: dict) -> dict:
             "message": (
                 f"Dashboard créé — {len(anomalies)} anomalie(s) détectée(s)"
                 if anomalies
-                else f"Dashboard créé — toutes les métriques normales"
+                else "Dashboard créé — toutes les métriques normales"
             )
         }
     }

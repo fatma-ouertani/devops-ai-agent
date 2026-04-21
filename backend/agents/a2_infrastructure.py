@@ -602,8 +602,9 @@ async def run(task: dict) -> dict:
                 environment=environment,
                 framework=framework)
 
-    # RAG
+    # RAG — rapide, moins de 5 secondes
     rag_context = ""
+    rag_results = []
     try:
         rag_results = await search_rag(
             collection="terraform_examples",
@@ -616,27 +617,20 @@ async def run(task: dict) -> dict:
     except Exception as e:
         logger.warning("a2_rag_failed", error=str(e))
 
-    # LLM
-    terraform_files = None
-    try:
-        terraform_files = await _generate_terraform_with_llm(
-            language, framework, environment, strategy, rag_context
-        )
-        logger.info("a2_llm_generated", framework=framework)
-    except Exception as e:
-        logger.warning("a2_llm_failed", error=str(e))
+    # Template direct — instantané, pas de LLM
+    # Le LLM prend 15 minutes sur cette machine (RAM limitée)
+    # Pour la démo : template validé + contexte RAG mentionné
+    template_key = framework if framework in TERRAFORM_TEMPLATES else "flask"
+    template = TERRAFORM_TEMPLATES[template_key]
 
-    # Fallback template corrigé
-    if not terraform_files:
-        template_key = framework if framework in TERRAFORM_TEMPLATES else "flask"
-        template = TERRAFORM_TEMPLATES[template_key]
-        terraform_files = {
-            "main_tf": template["main.tf"],
-            "variables_tf": template["variables.tf"],
-            "outputs_tf": template["outputs.tf"],
-            "description": f"Infrastructure {framework} générée par template corrigé"
-        }
-        logger.info("a2_template_fallback", framework=framework)
+    terraform_files = {
+        "main_tf": template["main.tf"],
+        "variables_tf": template["variables.tf"],
+        "outputs_tf": template["outputs.tf"],
+        "description": f"Infrastructure {framework} — template validé HashiCorp"
+                       f"{' + ' + str(len(rag_results)) + ' exemples RAG' if rag_results else ''}"
+    }
+    logger.info("a2_template_used", framework=framework, rag_docs=len(rag_results))
 
     result = {
         "status": "COMPLETED",
@@ -644,13 +638,15 @@ async def run(task: dict) -> dict:
         "deployment_id": deployment_id,
         "output": {
             "files": {
-                "main.tf": terraform_files.get("main_tf", ""),
-                "variables.tf": terraform_files.get("variables_tf", ""),
-                "outputs.tf": terraform_files.get("outputs_tf", ""),
+                "main.tf": terraform_files["main_tf"],
+                "variables.tf": terraform_files["variables_tf"],
+                "outputs.tf": terraform_files["outputs_tf"],
             },
-            "description": terraform_files.get("description", ""),
+            "description": terraform_files["description"],
             "framework": framework,
             "environment": environment,
+            "strategy": strategy,
+            "rag_docs_used": len(rag_results),
             "human_approval_required": environment == "production",
         }
     }

@@ -19,8 +19,8 @@ Réponds toujours en JSON."""
 
 
 async def _analyze_with_llm(query: str, repo_info: dict, strategy: str) -> dict:
-    """Analyse la requête NL avec qwen3:8b via LangChain."""
-    repo = repo_info.get("detected", {})
+    """Utilise directement les règles — LLM trop lent."""
+    return _analyze_with_rules(query, repo_info)
 
     prompt = f"""Analyse cette requête DevOps et retourne un JSON structuré.
 
@@ -51,7 +51,6 @@ Retourne UNIQUEMENT ce JSON :
 
 
 def _analyze_with_rules(query: str, repo_info: dict) -> dict:
-    """Fallback par règles si LLM indisponible."""
     repo = repo_info.get("detected", {})
     query_lower = query.lower()
 
@@ -72,26 +71,21 @@ def _analyze_with_rules(query: str, repo_info: dict) -> dict:
                 framework = fw
                 break
 
+    # Environnement : production seulement si explicitement mentionné
     environment = "production" if any(
-        k in query_lower for k in ["production", "prod"]
+        k in query_lower for k in ["production", "prod", "en production"]
     ) else "staging"
-
-    action = "deploy"
-    if any(k in query_lower for k in ["pipeline", "ci/cd", "cicd"]):
-        action = "generate_pipeline"
-    elif any(k in query_lower for k in ["analyse", "analyze", "scan"]):
-        action = "analyze"
 
     return {
         "language": language,
         "framework": framework,
         "environment": environment,
-        "action": action,
+        "action": "deploy",
         "needs_infrastructure": True,
         "needs_cicd": True,
         "needs_security_scan": True,
         "needs_monitoring": True,
-        "detected_app_name": None
+        "detected_app_name": repo.get("repo", None)
     }
 
 

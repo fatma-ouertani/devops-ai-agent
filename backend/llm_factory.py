@@ -79,7 +79,7 @@ def get_llm(agent_name: str, temperature: float = 0.1, json_mode: bool = False) 
         "model": model_name,
         "base_url": settings.ollama_host,
         "temperature": temperature,
-        "num_predict": 1024,
+        "num_predict": 512,
     }
 
     # JSON forcé — Structured Output Steering

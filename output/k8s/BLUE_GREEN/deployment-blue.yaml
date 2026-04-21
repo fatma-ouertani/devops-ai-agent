@@ -1,10 +1,10 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: flask-app-blue
+  name: fastapi-app-blue
   namespace: aida-staging
   labels:
-    app: flask-app
+    app: fastapi-app
     version: blue
     managed-by: aida
   annotations:
@@ -13,17 +13,17 @@ spec:
   replicas: 2
   selector:
     matchLabels:
-      app: flask-app
+      app: fastapi-app
       version: blue
   template:
     metadata:
       labels:
-        app: flask-app
+        app: fastapi-app
         version: blue
     spec:
       containers:
-      - name: flask-app
-        image: ghcr.io/aida/flask-app:v1
+      - name: fastapi-app
+        image: ghcr.io/aida/fastapi-app:v1
         ports:
         - containerPort: 5000
           protocol: TCP

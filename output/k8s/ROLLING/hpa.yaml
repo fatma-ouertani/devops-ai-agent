@@ -1,13 +1,13 @@
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: flask-app-hpa
+  name: fastapi-app-hpa
   namespace: aida-staging
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: flask-app
+    name: fastapi-app
   minReplicas: 2
   maxReplicas: 6
   metrics:

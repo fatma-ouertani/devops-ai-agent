@@ -1,3 +1,4 @@
+from backend.config import settings
 """
 AIDA — Agent A4 Deployment
 Génère les manifests Kubernetes selon la stratégie choisie.
@@ -6,6 +7,8 @@ Version corrigée — manifests complets et prêts pour staging/prod.
 LLM utilisé : qwen2.5-coder:7b
 """
 import structlog
+import os
+import subprocess, os
 from backend.llm_factory import invoke_json_llm
 from backend.rag.chromadb_client import search_rag
 
@@ -473,6 +476,8 @@ kubectl delete hpa {app_name}-blue-hpa -n aida-staging
 """,
     }
 
+  
+
 
 # ── DARK LAUNCH ───────────────────────────────────────────────────────────────
 
@@ -609,6 +614,40 @@ async def run(task: dict) -> dict:
                 strategy=strategy,
                 files=list(manifests.keys()))
 
+    output_dir = f"output/k8s/{strategy}"
+    os.makedirs(output_dir, exist_ok=True)
+    for fname, content in manifests.items():
+        with open(f"{output_dir}/{fname}", "w", encoding="utf-8") as f:
+            f.write(content)
+    logger.info("a4_manifests_saved", output_dir=output_dir)
+
+    # ── kubectl apply (si minikube est disponible) ────────────────────────────
+    import subprocess
+
+    kubectl_output = "Mode simulation — AIDA_APPLY_K8S=false"
+    apply_success = False
+
+    if settings.aida_apply_k8s:
+        try:
+            result = subprocess.run(
+                ["kubectl", "apply", "-f", output_dir],
+                capture_output=True, text=True, timeout=60
+            )
+            kubectl_output = result.stdout if result.returncode == 0 else result.stderr
+            apply_success = result.returncode == 0
+            logger.info("kubectl_apply",
+                       success=apply_success,
+                       output=kubectl_output[:200])
+        except FileNotFoundError:
+            kubectl_output = "kubectl non trouve — minikube non demarre"
+            logger.warning("kubectl_not_found")
+        except subprocess.TimeoutExpired:
+            kubectl_output = "kubectl timeout apres 60 secondes"
+            logger.warning("kubectl_timeout")
+        except Exception as e:
+            kubectl_output = str(e)
+            logger.error("kubectl_error", error=str(e))
+
     return {
         "status": "COMPLETED",
         "agent": "A4",
@@ -621,6 +660,8 @@ async def run(task: dict) -> dict:
             "image": image,
             "files_count": len(manifests),
             "human_approval_required": True,
-            "kubectl_command": f"kubectl apply -f k8s/{environment}/ -n aida-staging"
+            "kubectl_command": f"kubectl apply -f {output_dir}/ -n aida-staging",
+            "kubectl_applied": apply_success,
+            "kubectl_output": kubectl_output,
         }
     }
