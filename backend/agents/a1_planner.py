@@ -89,7 +89,7 @@ def _analyze_with_rules(query: str, repo_info: dict) -> dict:
     }
 
 
-def _build_dag(analysis: dict, strategy: str) -> list:
+def _build_dag(analysis: dict, strategy: str, deployment_id: str = "unknown") -> list:
     """Construit le DAG des tâches avec dépendances."""
     tasks = []
 
@@ -184,6 +184,35 @@ def _build_dag(analysis: dict, strategy: str) -> list:
             }
         })
 
+    tasks.append({
+        "task_id": "task_debug",
+        "agent": "A6",
+        "type": "debug",
+        "description": "Analyse incidents et debug AIOps",
+        "depends_on": ["task_monitoring"],
+        "priority": "low",
+        "human_in_loop": False,
+        "params": {
+            "framework": analysis["framework"],
+            "environment": analysis["environment"],
+            "deployment_id": deployment_id
+        }
+    })
+    tasks.append({
+        "task_id": "task_feedback",
+        "agent": "A7",
+        "type": "feedback",
+        "description": "Mise a jour memoire RAG et PostgreSQL",
+        "depends_on": ["task_debug"],
+        "priority": "low",
+        "human_in_loop": False,
+        "params": {
+            "framework": analysis["framework"],
+            "environment": analysis["environment"],
+            "strategy": strategy,
+            "deployment_id": deployment_id
+        }
+    })
     return tasks
 
 
@@ -194,7 +223,7 @@ async def run(query: str, repo_info: dict, strategy: str, deployment_id: str) ->
     analysis = await _analyze_with_llm(query, repo_info, strategy)
     logger.info("planner_analysis", **analysis)
 
-    dag = _build_dag(analysis, strategy)
+    dag = _build_dag(analysis, strategy, deployment_id)
     logger.info("planner_dag_built", task_count=len(dag))
 
     return {

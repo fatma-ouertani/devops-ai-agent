@@ -359,7 +359,7 @@ metadata:
     managed-by: aida
   annotations:
     aida.io/role: "new-version-standby"
-    aida.io/activate: "kubectl patch svc {app_name}-svc -p '{{\"spec\":{{\"selector\":{{\"version\":\"green\"}}}}}}'"
+    aida.io/activate: kubectl-patch-svc-{app_name}-to-green
 spec:
   replicas: 2
   selector:

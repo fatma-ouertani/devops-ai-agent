@@ -1,7 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: aida-staging
-  labels:
-    managed-by: aida
-    environment: staging

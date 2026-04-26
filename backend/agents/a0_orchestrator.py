@@ -173,6 +173,9 @@ async def execute_task(task: dict, repo_url: str = None) -> dict:
             from backend.agents.a6_debug import run as a6_run
             return await a6_run(task)
 
+        elif agent == "A8":
+            from backend.agents.a8_security import run as a8_run
+            return await a8_run(task)
         elif agent == "A7":
             from backend.agents.a7_feedback import run as a7_run
             return await a7_run(task)
