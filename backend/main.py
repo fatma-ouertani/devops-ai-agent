@@ -180,6 +180,14 @@ async def chat(
             "confirmation_required": True,
         }
 
+    # ── Étape 4.5 : Analyse de l'existant dans le repo
+    from backend.agents.a0_analyzer import analyze_repo_existing
+    existing_analysis = await analyze_repo_existing(request.repo_url, repo_info)
+    logger.info("analyzer_done",
+                exist=existing_analysis["summary"]["exist"],
+                absent=existing_analysis["summary"]["absent"],
+                partial=existing_analysis["summary"]["partial_work_detected"])
+
     # ── Étape 5 : A1 Planner ─────────────────────────────────────────────────
     logger.info("launching_planner", deployment_id=deployment_id)
     plan = await planner_run(
