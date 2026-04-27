@@ -596,11 +596,54 @@ async def run(task: dict) -> dict:
     environment = params.get("environment", "staging")
     strategy = params.get("strategy", "ROLLING")
     deployment_id = task.get("deployment_id", "unknown")
+    # ── Lire l'instruction de l'analyseur ────────────────────────────────────
+    analyzer_action  = params.get("analyzer_action", "CREATE_FROM_SCRATCH")
+    analyzer_issues  = params.get("analyzer_issues", [])
+    analyzer_missing = params.get("analyzer_missing", [])
+    component_state  = params.get("component_state", "ABSENT")
+
+    skip_generation = analyzer_action in ["KEEP_AND_VALIDATE", "UPDATE_ONLY"]
+    fix_only        = analyzer_action == "FIX_EXISTING"
+    complete_only   = analyzer_action == "COMPLETE_EXISTING"
+
+    logger.info("a2_analyzer_instruction",
+                action=analyzer_action,
+                state=component_state,
+                issues=len(analyzer_issues))
+
+    # Si Terraform existe et est valide → ne pas régénérer
+    if skip_generation:
+        logger.info("a2_terraform_kept", reason="Terraform existant valide")
+        return {
+            "status": "COMPLETED",
+            "agent": "A2",
+            "deployment_id": deployment_id,
+            "output": {
+                "files": {},
+                "framework": framework,
+                "environment": environment,
+                "human_approval_required": environment == "production",
+                "description": "Terraform existant valide — conservé sans modification",
+                "analyzer_action": "KEPT",
+                "component_state": component_state,
+                "rag_docs_used": 0,
+                "analyzer_action": action_taken if not skip_generation else "KEPT",
+                "component_state": component_state,
+                "message": "Infrastructure Terraform existante validée par l'analyseur"
+                
+            }
+        }
 
     logger.info("a2_infra_start",
                 deployment_id=deployment_id,
                 environment=environment,
                 framework=framework)
+    
+    action_taken = "CREATED"
+    if fix_only:
+        action_taken = "FIXED"
+    elif complete_only:
+        action_taken = "COMPLETED"
 
     # RAG — rapide, moins de 5 secondes
     rag_context = ""

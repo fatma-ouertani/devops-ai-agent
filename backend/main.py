@@ -180,13 +180,16 @@ async def chat(
             "confirmation_required": True,
         }
 
-    # ── Étape 4.5 : Analyse de l'existant dans le repo
-    from backend.agents.a0_analyzer import analyze_repo_existing
-    existing_analysis = await analyze_repo_existing(request.repo_url, repo_info)
-    logger.info("analyzer_done",
-                exist=existing_analysis["summary"]["exist"],
-                absent=existing_analysis["summary"]["absent"],
-                partial=existing_analysis["summary"]["partial_work_detected"])
+    # ── Étape 4.5 : Analyse de l'existant dans le repo ───────────────────────
+    try:
+        from backend.agents.a0_analyzer import analyze_repo_existing
+        existing_analysis = await analyze_repo_existing(request.repo_url, repo_info)
+        logger.info("analyzer_done",
+                    exist=existing_analysis["summary"]["exist"],
+                    absent=existing_analysis["summary"]["absent"],
+                    partial=existing_analysis["summary"]["partial_work_detected"])
+    except Exception as e:
+        logger.warning("analyzer_failed", error=str(e))
 
     # ── Étape 5 : A1 Planner ─────────────────────────────────────────────────
     logger.info("launching_planner", deployment_id=deployment_id)
@@ -360,15 +363,71 @@ async def approve_task(
                 detail=f"Tâche {request.task_id} non trouvée"
             )
 
+        # ── Exécuter A4 ───────────────────────────────────────────────────────
         result = await execute_task(task)
         logger.info("hitl_approved", task_id=request.task_id,
                    status=result.get("status"))
+
+        # ── Cascade A5 → A6 → A7 après confirmation A4 ───────────────────────
+        post_approval_results = {}
+
+        # Trouver A5 (dépend de task_deploy)
+        a5_tasks = [
+            t for t in plan["dag"]
+            if request.task_id in t.get("depends_on", [])
+            and not t.get("human_in_loop", False)
+        ]
+
+        for a5_task in a5_tasks:
+            try:
+                a5_task["deployment_id"] = request.deployment_id
+                a5_result = await execute_task(a5_task)
+                post_approval_results[a5_task["agent"]] = a5_result
+                logger.info("post_a5_done", agent=a5_task["agent"],
+                           status=a5_result.get("status"))
+            except Exception as e:
+                logger.warning("post_a5_failed", error=str(e))
+
+            # Trouver A6 (dépend de task_monitoring)
+            a6_tasks = [
+                t for t in plan["dag"]
+                if a5_task["task_id"] in t.get("depends_on", [])
+                and not t.get("human_in_loop", False)
+            ]
+
+            for a6_task in a6_tasks:
+                try:
+                    a6_task["deployment_id"] = request.deployment_id
+                    a6_result = await execute_task(a6_task)
+                    post_approval_results[a6_task["agent"]] = a6_result
+                    logger.info("post_a6_done", agent=a6_task["agent"],
+                               status=a6_result.get("status"))
+                except Exception as e:
+                    logger.warning("post_a6_failed", error=str(e))
+
+                # Trouver A7 (dépend de task_debug)
+                a7_tasks = [
+                    t for t in plan["dag"]
+                    if a6_task["task_id"] in t.get("depends_on", [])
+                    and not t.get("human_in_loop", False)
+                ]
+
+                for a7_task in a7_tasks:
+                    try:
+                        a7_task["deployment_id"] = request.deployment_id
+                        a7_result = await execute_task(a7_task)
+                        post_approval_results[a7_task["agent"]] = a7_result
+                        logger.info("post_a7_done", agent=a7_task["agent"],
+                                   status=a7_result.get("status"))
+                    except Exception as e:
+                        logger.warning("post_a7_failed", error=str(e))
 
         return {
             "status": "approved",
             "deployment_id": request.deployment_id,
             "task_id": request.task_id,
-            "result": result
+            "result": result,
+            "post_approval_agents": post_approval_results
         }
 
     else:
