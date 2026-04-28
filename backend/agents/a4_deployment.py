@@ -50,7 +50,9 @@ def _container_spec(app_name: str, image: str, port: int) -> str:
           runAsNonRoot: true
           runAsUser: 1000
           readOnlyRootFilesystem: false
-      terminationGracePeriodSeconds: 30"""
+      terminationGracePeriodSeconds: 30
+      imagePullSecrets:
+      - name: ghcr-secret"""
 
 
 def _hpa(app_name: str, min_r: int, max_r: int) -> str:
@@ -580,7 +582,7 @@ async def run(task: dict) -> dict:
     deployment_id = task.get("deployment_id", "unknown")
 
     app_name = f"{framework}-app"
-    image = f"ghcr.io/aida/{app_name}"
+    image = f"ghcr.io/ofatma02/aida-devops-agent"
     port = 5000 if language == "python" else 3000
 
     logger.info("a4_deploy_start",

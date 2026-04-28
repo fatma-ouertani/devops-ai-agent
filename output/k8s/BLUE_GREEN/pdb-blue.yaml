@@ -1,0 +1,11 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: fastapi-app-blue-pdb
+  namespace: aida-staging
+spec:
+  minAvailable: "50%"
+  selector:
+    matchLabels:
+      app: fastapi-app
+      version: blue

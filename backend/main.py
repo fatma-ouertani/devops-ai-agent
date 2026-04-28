@@ -181,9 +181,12 @@ async def chat(
         }
 
     # ── Étape 4.5 : Analyse de l'existant dans le repo ───────────────────────
+    existing_analysis = None
+    agent_instruction_map = {}
     try:
         from backend.agents.a0_analyzer import analyze_repo_existing
         existing_analysis = await analyze_repo_existing(request.repo_url, repo_info)
+        agent_instruction_map = existing_analysis.get("agent_instructions", {})
         logger.info("analyzer_done",
                     exist=existing_analysis["summary"]["exist"],
                     absent=existing_analysis["summary"]["absent"],
@@ -199,6 +202,29 @@ async def chat(
         strategy=intent["strategy"],
         deployment_id=deployment_id
     )
+
+    # ── Injecter les instructions de l'analyseur dans le DAG ─────────────────
+    AGENT_TO_COMPONENT = {
+        "A2": "terraform",
+        "A3": "pipeline",
+        "A4": "kubernetes",
+    }
+    for task in plan["dag"]:
+        agent_id = task.get("agent", "")
+        task.setdefault("params", {})
+
+        if agent_id in agent_instruction_map:
+            instruction = agent_instruction_map[agent_id]
+            task["params"]["analyzer_action"]  = instruction.get("action", "CREATE_FROM_SCRATCH")
+            task["params"]["analyzer_message"] = instruction.get("message", "")
+            task["params"]["analyzer_issues"]  = instruction.get("issues", [])
+            task["params"]["analyzer_missing"] = instruction.get("missing", [])
+
+        component_key = AGENT_TO_COMPONENT.get(agent_id)
+        if component_key and existing_analysis:
+            component_state = existing_analysis.get(component_key, {})
+            task["params"]["component_state"]  = component_state.get("state", "ABSENT")
+            task["params"]["component_issues"] = component_state.get("issues", [])
 
     # ── Étape 6 : A0 Orchestrateur ───────────────────────────────────────────
     logger.info("launching_orchestrator", deployment_id=deployment_id)
@@ -292,7 +318,7 @@ async def chat(
             }
         }
 
-    # Enrichir les résultats avec framework et strategy
+    # Enrichir les résultats
     detected = repo_info.get("detected", {})
     for agent_id, result in agent_results.items():
         if result.get("output"):
@@ -323,6 +349,10 @@ async def chat(
         "agent_results": agent_results,
         "orchestration": orchestration,
         "repo_detected": repo_info.get("detected", {}),
+        "existing_analysis": {
+            "summary": existing_analysis["summary"] if existing_analysis else {},
+            "agent_instructions": agent_instruction_map,
+        } if existing_analysis else {},
         "message": f"Déploiement {deployment_id} lancé — {len(agent_results)} agents exécutés"
     }
 
@@ -368,10 +398,10 @@ async def approve_task(
         logger.info("hitl_approved", task_id=request.task_id,
                    status=result.get("status"))
 
-        # ── Cascade A5 → A6 → A7 après confirmation A4 ───────────────────────
+        # ── Cascade A5 → A6 → A7 avec timeouts ───────────────────────────────
         post_approval_results = {}
 
-        # Trouver A5 (dépend de task_deploy)
+        # A5 — timeout 60s
         a5_tasks = [
             t for t in plan["dag"]
             if request.task_id in t.get("depends_on", [])
@@ -381,14 +411,23 @@ async def approve_task(
         for a5_task in a5_tasks:
             try:
                 a5_task["deployment_id"] = request.deployment_id
-                a5_result = await execute_task(a5_task)
+                a5_result = await asyncio.wait_for(
+                    execute_task(a5_task),
+                    timeout=60.0
+                )
                 post_approval_results[a5_task["agent"]] = a5_result
                 logger.info("post_a5_done", agent=a5_task["agent"],
                            status=a5_result.get("status"))
+            except asyncio.TimeoutError:
+                logger.warning("post_a5_timeout")
+                post_approval_results[a5_task.get("agent", "A5")] = {
+                    "status": "TIMEOUT",
+                    "output": {"message": "A5 timeout — métriques non disponibles"}
+                }
             except Exception as e:
                 logger.warning("post_a5_failed", error=str(e))
 
-            # Trouver A6 (dépend de task_monitoring)
+            # A6 — timeout 120s (deepseek-r1 est lent)
             a6_tasks = [
                 t for t in plan["dag"]
                 if a5_task["task_id"] in t.get("depends_on", [])
@@ -398,14 +437,23 @@ async def approve_task(
             for a6_task in a6_tasks:
                 try:
                     a6_task["deployment_id"] = request.deployment_id
-                    a6_result = await execute_task(a6_task)
+                    a6_result = await asyncio.wait_for(
+                        execute_task(a6_task),
+                        timeout=120.0
+                    )
                     post_approval_results[a6_task["agent"]] = a6_result
                     logger.info("post_a6_done", agent=a6_task["agent"],
                                status=a6_result.get("status"))
+                except asyncio.TimeoutError:
+                    logger.warning("post_a6_timeout")
+                    post_approval_results[a6_task.get("agent", "A6")] = {
+                        "status": "TIMEOUT",
+                        "output": {"message": "A6 timeout — analyse debug non disponible"}
+                    }
                 except Exception as e:
                     logger.warning("post_a6_failed", error=str(e))
 
-                # Trouver A7 (dépend de task_debug)
+                # A7 — timeout 60s
                 a7_tasks = [
                     t for t in plan["dag"]
                     if a6_task["task_id"] in t.get("depends_on", [])
@@ -415,10 +463,19 @@ async def approve_task(
                 for a7_task in a7_tasks:
                     try:
                         a7_task["deployment_id"] = request.deployment_id
-                        a7_result = await execute_task(a7_task)
+                        a7_result = await asyncio.wait_for(
+                            execute_task(a7_task),
+                            timeout=60.0
+                        )
                         post_approval_results[a7_task["agent"]] = a7_result
                         logger.info("post_a7_done", agent=a7_task["agent"],
                                    status=a7_result.get("status"))
+                    except asyncio.TimeoutError:
+                        logger.warning("post_a7_timeout")
+                        post_approval_results[a7_task.get("agent", "A7")] = {
+                            "status": "TIMEOUT",
+                            "output": {"message": "A7 timeout — feedback non enregistré"}
+                        }
                     except Exception as e:
                         logger.warning("post_a7_failed", error=str(e))
 
