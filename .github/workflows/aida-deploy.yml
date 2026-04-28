@@ -46,11 +46,20 @@ jobs:
           image-ref: '${{ env.IMAGE_NAME }}:${{ github.sha }}'
           severity: 'CRITICAL'
           exit-code: '0'
+      - name: Login vers ghcr.io
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push vers registry
         if: github.ref == 'refs/heads/main'
         run: |
-          echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-          docker push $IMAGE_NAME:${{ github.sha }}
+          docker tag $IMAGE_NAME:${{ github.sha }} ghcr.io/$IMAGE_NAME:${{ github.sha }}
+          docker tag $IMAGE_NAME:${{ github.sha }} ghcr.io/$IMAGE_NAME:latest
+          docker push ghcr.io/$IMAGE_NAME:${{ github.sha }}
+          docker push ghcr.io/$IMAGE_NAME:latest
 
   deploy:
     name: Déploiement
