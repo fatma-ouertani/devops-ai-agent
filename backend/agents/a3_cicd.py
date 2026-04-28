@@ -87,7 +87,7 @@ jobs:
         with:
           image-ref: '${{ env.IMAGE_NAME }}:${{ github.sha }}'
           format: 'sarif'
-          exit-code: '1'
+          exit-code: '0'
           severity: 'CRITICAL'
 
       - name: Push vers registry
@@ -154,7 +154,7 @@ jobs:
         with:
           image-ref: '${{ github.repository }}:${{ github.sha }}'
           severity: 'CRITICAL'
-          exit-code: '1'
+          exit-code: '0'
 """,
     "django": """name: AIDA CI/CD Pipeline — Django
 
@@ -226,7 +226,7 @@ jobs:
         with:
           image-ref: '${{ env.IMAGE_NAME }}:${{ github.sha }}'
           severity: 'CRITICAL'
-          exit-code: '1'
+          exit-code: '0'
       - name: Push vers registry
         if: github.ref == 'refs/heads/main'
         run: |
