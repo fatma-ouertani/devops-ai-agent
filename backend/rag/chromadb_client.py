@@ -65,7 +65,7 @@ async def search_rag(
     collection: str,
     query: str,
     n_results: int = 3,
-    min_relevance: float = 0.30,
+    min_relevance: float = 0.35,
 ) -> list:
     """
     Cherche des documents similaires dans ChromaDB.
