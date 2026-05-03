@@ -620,20 +620,18 @@ class ConversationRequest(BaseModel):
     session_id: Optional[str] = Field(None)
 
 
-def _strategy_reason(strategy: str, risk: int, urgency: int) -> str:
-    # C2 — Labels dynamiques basés sur les vrais scores (plus d'hardcoding "modéré")
-    risk_label    = "élevé"   if risk    >= 70 else ("modéré"   if risk    >= 40 else "faible")
-    urgency_label = "élevée"  if urgency >= 70 else ("modérée"  if urgency >= 40 else "faible")
-    if strategy == "CANARY":
-        return (f"risque {risk_label} ({risk}/100) et urgence {urgency_label} ({urgency}/100) "
-                f"→ déploiement progressif par tranches pour tester en production réelle")
-    elif strategy == "BLUE_GREEN":
-        return (f"urgence {urgency_label} ({urgency}/100) et risque {risk_label} ({risk}/100) "
-                f"→ deux environnements en parallèle, rollback instantané si problème")
-    elif strategy == "ROLLING":
-        return (f"risque {risk_label} ({risk}/100) et urgence {urgency_label} ({urgency}/100) "
-                f"→ mise à jour pod par pod sans interruption de service")
-    return f"scores risque={risk}/100, urgence={urgency}/100"
+def _ep_reason(ep: dict) -> str:
+    """
+    Retourne l'explication RÉELLE stockée dans PostgreSQL au moment de la décision AIDA.
+    Fallback minimal (scores bruts) si le champ est absent — aucun label hardcodé.
+    """
+    expl = (ep.get("explanation") or "").strip()
+    if expl and expl not in ("—", "-", "N/A", "unknown", ""):
+        return expl
+    # Fallback : scores bruts uniquement, zéro template d'interprétation
+    risk    = int(ep.get("risk_score",    0) or 0)
+    urgency = int(ep.get("urgency_score", 0) or 0)
+    return f"risque={risk}/100, urgence={urgency}/100"
 
 
 def _smart_answer(
@@ -845,15 +843,12 @@ def _smart_answer(
             risk = int(ep.get("risk_score", 0) or 0)
             urgency = int(ep.get("urgency_score", 0) or 0)
             framework = ep.get("framework") or ep.get("repo_url", "") or "N/A"
-            reason = _strategy_reason(strategy, risk, urgency)
-            expl = ep.get("explanation", "") or ""
-            expl_note = f"\n\n_{expl[:200]}_" if expl and expl not in ("—", "") else ""
+            reason = _ep_reason(ep)
             return {
                 "answer": (
                     f"Le dernier déploiement est **{did}**, effectué le **{ts}**.\n\n"
-                    f"J'ai choisi la stratégie **{strategy}** car {reason}.\n\n"
+                    f"**{strategy}** — {reason}\n\n"
                     f"Framework : **{framework}** · Risque : {risk}/100 · Urgence : {urgency}/100"
-                    f"{expl_note}"
                 ),
                 "key_insight": f"Stratégie {strategy} — risque {risk}/100, urgence {urgency}/100",
                 "confidence": "high",
@@ -871,8 +866,7 @@ def _smart_answer(
                 risk = int(ep.get("risk_score", 0) or 0)
                 urgency = int(ep.get("urgency_score", 0) or 0)
                 ts = str(ep.get("timestamp", ""))[:10]
-                reason = _strategy_reason(strategy, risk, urgency)
-                lines.append(f"• **{did}** ({ts}) — **{strategy}** : {reason}")
+                lines.append(f"• **{did}** ({ts}) — **{strategy}** : {_ep_reason(ep)}")
             return {
                 "answer": "\n".join(lines),
                 "key_insight": "Le choix de stratégie dépend des scores de risque et d'urgence calculés au moment du déploiement",
@@ -888,12 +882,10 @@ def _smart_answer(
             strategy = ep.get("strategy", "?")
             risk = int(ep.get("risk_score", 0) or 0)
             urgency = int(ep.get("urgency_score", 0) or 0)
-            expl = ep.get("explanation", "") or ""
-            reason = _strategy_reason(strategy, risk, urgency)
-            detail = f"\n\n_{expl[:300]}_" if expl and expl not in ("—", "") else ""
             return {
                 "answer": (
-                    f"Pour le déploiement **{did}**, j'ai choisi **{strategy}** car {reason}.{detail}"
+                    f"Pour le déploiement **{did}**, voici la décision AIDA :\n\n"
+                    f"**{strategy}** — {_ep_reason(ep)}"
                 ),
                 "key_insight": f"Décision basée sur risque={risk}/100 et urgence={urgency}/100",
                 "confidence": "high",
@@ -961,14 +953,13 @@ def _smart_answer(
             matching = [ep for ep in episodes if ep.get("strategy", "") == target_strategy]
             if matching:
                 ep = matching[0]
-                risk = int(ep.get("risk_score", 0) or 0)
+                risk    = int(ep.get("risk_score",    0) or 0)
                 urgency = int(ep.get("urgency_score", 0) or 0)
-                reason = _strategy_reason(target_strategy, risk, urgency)
                 return {
                     "answer": (
                         f"La stratégie **{target_strategy}** a été utilisée **{len(matching)} fois** "
                         f"dans ma mémoire récente.\n\n"
-                        f"Raison typique : {reason}."
+                        f"Décision AIDA sur le dernier cas : {_ep_reason(ep)}"
                     ),
                     "key_insight": f"{target_strategy} utilisée {len(matching)}× — critère principal : urgence",
                     "confidence": "high",
@@ -1000,13 +991,13 @@ def _smart_answer(
         ep = episodes[0]
         did = ep.get("deployment_id", "?")[:8]
         strategy = ep.get("strategy", "?")
-        risk = int(ep.get("risk_score", 0) or 0)
+        risk    = int(ep.get("risk_score",    0) or 0)
         urgency = int(ep.get("urgency_score", 0) or 0)
-        reason = _strategy_reason(strategy, risk, urgency)
         return {
             "answer": (
                 f"D'après ma mémoire épisodique, le dernier déploiement **{did}** "
-                f"a utilisé la stratégie **{strategy}** ({reason}).\n\n"
+                f"a utilisé la stratégie **{strategy}**.\n\n"
+                f"{_ep_reason(ep)}\n\n"
                 f"Tu peux me demander : stratégie, incidents, risques, infrastructure, "
                 f"statistiques, ou poser une question sur un déploiement spécifique."
                 f"{kb_supplement}"
