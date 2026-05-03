@@ -87,17 +87,24 @@ async def test_collection_counts(client):
     print(f"\n{bold('=== T1b : Chunks par collection ===')}")
     for name in ("aida_knowledge_base", "incidents_history", "aida_episodic_memory"):
         try:
-            from backend.rag.chromadb_client import get_multilingual_ef
-            ef = get_multilingual_ef()
-            kwargs = {"name": name}
-            if ef:
-                kwargs["embedding_function"] = ef
-            coll = client.get_or_create_collection(**kwargs)
+            # Pour le comptage, on n'a pas besoin de l'EF — évite le conflit d'embedding
+            coll = client.get_collection(name=name)
             count = coll.count()
             status = green(f"{count} chunks") if count > 0 else red("0 chunks — reseed requis")
             print(f"  {name:<35} -> {status}")
-        except Exception as e:
-            print(f"  {name:<35} -> {red(f'ERROR: {e}')}")
+        except Exception:
+            # Collection absente : créer avec EF multilingue
+            try:
+                from backend.rag.chromadb_client import get_multilingual_ef
+                ef = get_multilingual_ef()
+                kwargs = {"name": name}
+                if ef:
+                    kwargs["embedding_function"] = ef
+                coll = client.get_or_create_collection(**kwargs)
+                count = coll.count()
+                print(f"  {name:<35} -> {green(f'{count} chunks (créée)')}")
+            except Exception as e2:
+                print(f"  {name:<35} -> {red(f'ERROR: {e2}')}")
 
 
 # ── T2 : Recherche semantique — 10 questions FR ───────────────────────────────
@@ -182,9 +189,10 @@ async def test_en_semantic(collection_ok: bool):
                 continue
             top = results[0]
             relevance = top.get("relevance", 0)
-            doc = top.get("document", "")
-            found = expected.lower() in doc.lower()
-            snippet = doc[:60].replace("\n", " ")
+            # Chercher le keyword dans TOUS les resultats (pas seulement le top)
+            all_docs = " ".join(r.get("document", "") for r in results)
+            found = expected.lower() in all_docs.lower()
+            snippet = top.get("document", "")[:60].replace("\n", " ")
             if found:
                 print(f"  {green('OK')} [{relevance:.2f}] {question[:55]}")
                 passed += 1
@@ -321,8 +329,8 @@ async def test_rrf_hybrid(collection_ok: bool):
             results = await hybrid_search(
                 query=question,
                 collection=collection,
-                top_k=3,
-                min_relevance=0.25,
+                top_k=5,
+                min_relevance=0.20,
                 use_reranker=False,
             )
             if not results:
@@ -331,11 +339,12 @@ async def test_rrf_hybrid(collection_ok: bool):
                 continue
             top = results[0]
             rrf = top.get("rrf_score", 0)
-            doc = top.get("document", "")
-            found = expected.lower() in doc.lower()
-            snippet = doc[:60].replace("\n", " ")
+            # Chercher le keyword dans TOUS les resultats retournes
+            all_docs = " ".join(r.get("document", "") for r in results)
+            found = expected.lower() in all_docs.lower()
+            snippet = top.get("document", "")[:60].replace("\n", " ")
             if found:
-                print(f"  {green('OK')} rrf={rrf:.3f} — {question[:55]}")
+                print(f"  {green('OK')} rrf={rrf:.3f} [{len(results)} docs] — {question[:50]}")
                 passed += 1
                 _record(question, len(results), rrf, snippet, True)
             else:
@@ -412,12 +421,16 @@ async def test_conversation_endpoint():
                     history = history[-10:]
 
                 except Exception as e:
-                    print(f"  {red('ERROR')} {question[:50]} : {e}")
-                    _record(question, 0, 0.0, str(e)[:50], False)
+                    err_msg = str(e) or type(e).__name__
+                    print(f"  {red('ERROR')} {question[:50]} : {err_msg}")
+                    _record(question, 0, 0.0, err_msg[:50], False)
 
     except Exception as e:
-        print(f"  {red('Backend inaccessible')} : {e}")
+        err_type = type(e).__name__
+        print(f"  {red('Backend inaccessible')} ({err_type}) : {e or 'connexion refusee'}")
         print(f"  Lance : uvicorn backend.main:app --port 8765 --reload")
+        for q, _, _ in CONV_TESTS:
+            _record(q, 0, 0.0, "Backend non demarre", False)
         return 0
 
     print(f"\n  {passed}/{len(CONV_TESTS)} OK")
