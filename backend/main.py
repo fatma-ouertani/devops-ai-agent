@@ -41,6 +41,14 @@ async def lifespan(app: FastAPI):
         logger.info("redis_connected")
     except Exception as e:
         logger.warning("redis_not_available", error=str(e))
+    try:
+        from backend.memory.episodic_store import init_memory_table
+        from backend.memory.conversation_store import init_conversations_table
+        await init_memory_table()
+        await init_conversations_table()
+        logger.info("db_tables_initialized")
+    except Exception as e:
+        logger.warning("db_init_failed", error=str(e))
     logger.info("aida_ready")
     yield
     logger.info("aida_shutting_down")
@@ -1052,32 +1060,58 @@ async def _redis_save_history(session_id: str, history: list) -> None:
 async def conversation(request: ConversationRequest, _current_user: dict = Depends(get_current_user)):
     """
     Réponse conversationnelle intelligente :
-    1. Recherche hybride (sémantique + BM25) dans aida_knowledge_base
+    Pipeline complet :
+    1. RRF hybrid search (sémantique + BM25 + reranker) dans aida_knowledge_base
     2. Données épisodiques PostgreSQL (déploiements réels)
     3. Moteur de réponse instantané — sans LLM, zéro hallucination
-    4. Historique persisté dans Redis par session_id (C7)
+    4. Historique conversationnel persisté (Redis TTL 24h)
     """
     from backend.memory.episodic_store import get_similar_episodes, get_monthly_stats
-    from backend.rag.chromadb_client import hybrid_search_rag
+    from backend.rag.hybrid_search import search_hybrid_compat
+    from backend.memory.conversation_store import load_history as pg_load_history
     from datetime import datetime
 
     now = datetime.now()
 
-    # C7 — Charger historique Redis si session_id fourni
+    # Charger historique — PostgreSQL en priorité, Redis en fallback
+    pg_history = []
+    try:
+        pg_history = await pg_load_history(request.session_id or "", limit=10)
+    except Exception:
+        pass
     redis_history = await _redis_load_history(request.session_id or "")
-    # Fusionner : Redis en base, compléter avec ce que le client envoie
-    merged_history = redis_history or request.conversation_history or []
+    merged_history = pg_history or redis_history or request.conversation_history or []
 
-    # Recherches parallèles : PostgreSQL + ChromaDB knowledge base (C8 hybrid)
+    # Recherches parallèles : PostgreSQL + RRF hybrid search (IMPORTANT 4)
     results = await asyncio.gather(
         get_similar_episodes(limit=10),
         get_monthly_stats(now.year, now.month),
-        hybrid_search_rag("aida_knowledge_base", request.question, n_results=3),
+        search_hybrid_compat(
+            "aida_knowledge_base",
+            request.question,
+            n_results=5,
+            min_relevance=0.35,    # IMPORTANT 4 : seuil relevé à 0.35
+        ),
         return_exceptions=True,
     )
     episodes   = results[0] if isinstance(results[0], list) else []
     stats      = results[1] if isinstance(results[1], dict) else {}
     kb_results = results[2] if isinstance(results[2], list) else []
+
+    # IMPORTANT 4 — Si kb_results vide ET épisodes vides → "aucune info pertinente"
+    if not kb_results and not episodes:
+        return {
+            "answer": (
+                "Aucune information pertinente trouvée dans la base de connaissances "
+                "et aucun déploiement enregistré en mémoire. "
+                "Lance un premier déploiement ou affine ta question."
+            ),
+            "key_insight": "Aucune information disponible",
+            "confidence": "low",
+            "source": "no_data",
+            "rag_docs": 0,
+            "episodes_count": 0,
+        }
 
     result = _smart_answer(
         question=request.question,
@@ -1087,20 +1121,27 @@ async def conversation(request: ConversationRequest, _current_user: dict = Depen
         kb_results=kb_results,
     )
 
-    # C7 — Sauvegarder le tour courant dans Redis
+    # Sauvegarder l'historique (Redis TTL 24h — PostgreSQL géré par conversation_store)
     if request.session_id:
         updated_history = merged_history + [
-            {"role": "user", "content": request.question},
+            {"role": "user",      "content": request.question},
             {"role": "assistant", "content": result.get("answer", "")[:400]},
         ]
         await _redis_save_history(request.session_id, updated_history)
+        try:
+            from backend.memory.conversation_store import save_message
+            user_id = _current_user.get("preferred_username", "") if hasattr(_current_user, "get") else ""
+            await save_message(request.session_id, user_id, "user",      request.question)
+            await save_message(request.session_id, user_id, "assistant", result.get("answer", "")[:1000])
+        except Exception:
+            pass
 
     return {
-        "answer": result.get("answer", ""),
-        "key_insight": result.get("key_insight", ""),
-        "confidence": result.get("confidence", "medium"),
-        "source": result.get("source", "episodic_direct"),
-        "rag_docs": len(kb_results),
+        "answer":        result.get("answer", ""),
+        "key_insight":   result.get("key_insight", ""),
+        "confidence":    result.get("confidence", "medium"),
+        "source":        result.get("source", "episodic_direct"),
+        "rag_docs":      len(kb_results),
         "episodes_count": len(episodes or []),
     }
 
