@@ -1,0 +1,123 @@
+\babel@toc {french}{}\relax 
+\thispagestyle {MyStyle}
+\contentsline {chapter}{LISTE DES FIGURES}{vii}{chapter*.3}%
+\contentsline {chapter}{LISTE DES TABLEAUX}{ix}{chapter*.4}%
+\contentsline {chapter}{LISTE DES ABRÉVIATIONS}{x}{chapter*.5}%
+\contentsline {chapter}{INTRODUCTION GÉNÉRALE}{xi}{chapter*.6}%
+\contentsline {chapter}{\numberline {1}Contexte Général et État de l'Art}{2}{chapter.1}%
+\contentsline {section}{\numberline {1.1}Introduction}{3}{section.1.1}%
+\contentsline {section}{\numberline {1.2}Contexte Général du Projet}{3}{section.1.2}%
+\contentsline {subsection}{\numberline {1.2.1}Organisation d'accueil}{3}{subsection.1.2.1}%
+\contentsline {subsubsection}{\numberline {1.2.1.1}Présentation du groupe Talan}{3}{subsubsection.1.2.1.1}%
+\contentsline {subsubsection}{\numberline {1.2.1.2}Talan Tunisie et l'Innovation Factory}{4}{subsubsection.1.2.1.2}%
+\contentsline {subsubsection}{\numberline {1.2.1.3}Bootcamp d'intégration GenAI \& Cybersécurité}{5}{subsubsection.1.2.1.3}%
+\contentsline {section}{\numberline {1.3}État de l'Art et Étude de l'Existant}{5}{section.1.3}%
+\contentsline {subsection}{\numberline {1.3.1}Concepts fondamentaux}{5}{subsection.1.3.1}%
+\contentsline {paragraph}{\numberline {a)}Le cycle DevOps.}{6}{paragraph.1.3.1.0.1}%
+\contentsline {paragraph}{\numberline {b)}Les grands modèles de langage.}{6}{paragraph.1.3.1.0.2}%
+\contentsline {paragraph}{\numberline {c)}Les agents et les systèmes multi-agents.}{6}{paragraph.1.3.1.0.3}%
+\contentsline {paragraph}{\numberline {d)}La génération augmentée par récupération (RAG).}{7}{paragraph.1.3.1.0.4}%
+\contentsline {paragraph}{\numberline {e)}Le graphe acyclique dirigé (DAG).}{7}{paragraph.1.3.1.0.5}%
+\contentsline {subsection}{\numberline {1.3.2}Outils DevOps existants}{7}{subsection.1.3.2}%
+\contentsline {subsubsection}{\numberline {1.3.2.1}Outils CI/CD (Jenkins, GitLab CI, GitHub Actions)}{7}{subsubsection.1.3.2.1}%
+\contentsline {subsubsection}{\numberline {1.3.2.2}Outils GitOps (ArgoCD, Flux)}{8}{subsubsection.1.3.2.2}%
+\contentsline {subsection}{\numberline {1.3.3}Agents IA pour l'automatisation DevOps}{8}{subsection.1.3.3}%
+\contentsline {subsubsection}{\numberline {1.3.3.1}GitHub Copilot, Devin, AutoGPT}{9}{subsubsection.1.3.3.1}%
+\contentsline {subsection}{\numberline {1.3.4}Analyse comparative des solutions}{9}{subsection.1.3.4}%
+\contentsline {subsection}{\numberline {1.3.5}Limites des solutions existantes}{10}{subsection.1.3.5}%
+\contentsline {section}{\numberline {1.4}Problématique}{11}{section.1.4}%
+\contentsline {section}{\numberline {1.5}Présentation de la Solution Proposée}{11}{section.1.5}%
+\contentsline {subsection}{\numberline {1.5.1}Vue d'ensemble de la plateforme AIDEN}{11}{subsection.1.5.1}%
+\contentsline {subsection}{\numberline {1.5.2}Justifications théoriques}{14}{subsection.1.5.2}%
+\contentsline {paragraph}{\numberline {a)}Architecture multi-agents.}{14}{paragraph.1.5.2.0.1}%
+\contentsline {paragraph}{\numberline {b)}Orchestration par graphe acyclique dirigé (DAG).}{14}{paragraph.1.5.2.0.2}%
+\contentsline {paragraph}{\numberline {c)}Ancrage documentaire par RAG.}{14}{paragraph.1.5.2.0.3}%
+\contentsline {paragraph}{\numberline {d)}Modèles de langage locaux.}{15}{paragraph.1.5.2.0.4}%
+\contentsline {paragraph}{\numberline {e)}Maintien de l'humain dans la boucle (\textit {Human-in-the-loop}).}{15}{paragraph.1.5.2.0.5}%
+\contentsline {subsection}{\numberline {1.5.3}Objectifs et périmètre du projet}{15}{subsection.1.5.3}%
+\contentsline {subsubsection}{\numberline {1.5.3.1}Objectifs}{15}{subsubsection.1.5.3.1}%
+\contentsline {subsubsection}{\numberline {1.5.3.2}Périmètre}{15}{subsubsection.1.5.3.2}%
+\contentsline {section}{\numberline {1.6}Méthodologie de Travail}{16}{section.1.6}%
+\contentsline {subsection}{\numberline {1.6.1}Méthode Kanban}{16}{subsection.1.6.1}%
+\contentsline {subsection}{\numberline {1.6.2}Chronogramme du projet}{18}{subsection.1.6.2}%
+\contentsline {section}{\numberline {1.7}Conclusion}{19}{section.1.7}%
+\contentsline {chapter}{\numberline {2}Analyse et Conception}{20}{chapter.2}%
+\contentsline {section}{\numberline {2.1}Introduction}{21}{section.2.1}%
+\contentsline {section}{\numberline {2.2}Analyse des Besoins}{21}{section.2.2}%
+\contentsline {subsection}{\numberline {2.2.1}Acteurs du système}{21}{subsection.2.2.1}%
+\contentsline {paragraph}{\numberline {a)}Les acteurs humains}{21}{paragraph.2.2.1.0.1}%
+\contentsline {subsection}{\numberline {2.2.2}Besoins fonctionnels}{22}{subsection.2.2.2}%
+\contentsline {subsection}{\numberline {2.2.3}Besoins non fonctionnels}{24}{subsection.2.2.3}%
+\contentsline {subsection}{\numberline {2.2.4}Besoins du domaine}{26}{subsection.2.2.4}%
+\contentsline {subsection}{\numberline {2.2.5}Spécification des exigences (cas d'utilisation)}{26}{subsection.2.2.5}%
+\contentsline {section}{\numberline {2.3}Architecture et Conception}{30}{section.2.3}%
+\contentsline {subsection}{\numberline {2.3.1}Conception globale}{30}{subsection.2.3.1}%
+\contentsline {subsubsection}{\numberline {2.3.1.1}Architecture multi-agents et DAG d'exécution}{30}{subsubsection.2.3.1.1}%
+\contentsline {subsubsection}{\numberline {2.3.1.2}Flux de données et interactions entre composants}{32}{subsubsection.2.3.1.2}%
+\contentsline {subsubsection}{\numberline {2.3.1.3}Cycle de vie d'un déploiement}{33}{subsubsection.2.3.1.3}%
+\contentsline {subsection}{\numberline {2.3.2}Conception détaillée}{33}{subsection.2.3.2}%
+\contentsline {subsubsection}{\numberline {2.3.2.1}Organisation modulaire du code}{34}{subsubsection.2.3.2.1}%
+\contentsline {subsubsection}{\numberline {2.3.2.2}Backend FastAPI et orchestration}{34}{subsubsection.2.3.2.2}%
+\contentsline {subsubsection}{\numberline {2.3.2.3}Frontend React et communication SSE}{35}{subsubsection.2.3.2.3}%
+\contentsline {subsubsection}{\numberline {2.3.2.4}Bases de données PostgreSQL, Redis, ChromaDB}{36}{subsubsection.2.3.2.4}%
+\contentsline {subsubsection}{\numberline {2.3.2.5}Vue de déploiement (architecture physique)}{37}{subsubsection.2.3.2.5}%
+\contentsline {section}{\numberline {2.4}Conclusion}{37}{section.2.4}%
+\contentsline {chapter}{\numberline {3}Implémentation d'AIDEN}{38}{chapter.3}%
+\contentsline {section}{\numberline {3.1}Introduction}{39}{section.3.1}%
+\contentsline {section}{\numberline {3.2}Environnement de Développement}{39}{section.3.2}%
+\contentsline {subsection}{\numberline {3.2.1}Environnement matériel}{39}{subsection.3.2.1}%
+\contentsline {subsection}{\numberline {3.2.2}Environnement logiciel}{40}{subsection.3.2.2}%
+\contentsline {section}{\numberline {3.3}Modèles de Langage Locaux et LLM Factory}{42}{section.3.3}%
+\contentsline {subsection}{\numberline {3.3.1}Critères de sélection des modèles}{42}{subsection.3.3.1}%
+\contentsline {subsection}{\numberline {3.3.2}Panorama et repères de performance des modèles}{43}{subsection.3.3.2}%
+\contentsline {subsection}{\numberline {3.3.3}Un modèle par profil de tâche}{45}{subsection.3.3.3}%
+\contentsline {subsection}{\numberline {3.3.4}Fiabiliser les réponses des modèles}{46}{subsection.3.3.4}%
+\contentsline {section}{\numberline {3.4}Ancrage Documentaire : le Pipeline RAG Hybride}{46}{section.3.4}%
+\contentsline {subsection}{\numberline {3.4.1}Construction et indexation de la base de connaissances}{47}{subsection.3.4.1}%
+\contentsline {section}{\numberline {3.5}Implémentation des Agents}{48}{section.3.5}%
+\contentsline {subsection}{\numberline {3.5.1}L'orchestrateur et l'analyseur de dépôt (A0)}{48}{subsection.3.5.1}%
+\contentsline {subsection}{\numberline {3.5.2}L'Intent Compiler et l'Agent Planner (A1)}{49}{subsection.3.5.2}%
+\contentsline {subsection}{\numberline {3.5.3}La génération d'artefacts et le déploiement (A2, A3, A4)}{51}{subsection.3.5.3}%
+\contentsline {subsection}{\numberline {3.5.4}La supervision et l'auto-réparation 5-Why (A5, A6)}{52}{subsection.3.5.4}%
+\contentsline {subsection}{\numberline {3.5.5}Supervision visuelle avec Prometheus et Grafana}{53}{subsection.3.5.5}%
+\contentsline {subsection}{\numberline {3.5.6}Le feedback et l'agent de sécurité (A7, A8)}{54}{subsection.3.5.6}%
+\contentsline {section}{\numberline {3.6}Implémentation du Backend}{55}{section.3.6}%
+\contentsline {subsection}{\numberline {3.6.1}API asynchrone et communication temps réel (SSE)}{55}{subsection.3.6.1}%
+\contentsline {subsection}{\numberline {3.6.2}Mémoire épisodique et apprentissage}{55}{subsection.3.6.2}%
+\contentsline {section}{\numberline {3.7}Sécurité Zero Trust}{56}{section.3.7}%
+\contentsline {section}{\numberline {3.8}Déploiement sur le Cluster K3s Azure}{57}{section.3.8}%
+\contentsline {subsection}{\numberline {3.8.1}Les stratégies de déploiement}{58}{subsection.3.8.1}%
+\contentsline {section}{\numberline {3.9}Implémentation du Frontend}{59}{section.3.9}%
+\contentsline {subsection}{\numberline {3.9.1}Le chat conversationnel}{59}{subsection.3.9.1}%
+\contentsline {subsection}{\numberline {3.9.2}Le dashboard de déploiement}{60}{subsection.3.9.2}%
+\contentsline {subsection}{\numberline {3.9.3}La fenêtre de sécurité}{60}{subsection.3.9.3}%
+\contentsline {subsection}{\numberline {3.9.4}L'historique et les analytiques}{61}{subsection.3.9.4}%
+\contentsline {section}{\numberline {3.10}Tests et Évaluation}{62}{section.3.10}%
+\contentsline {section}{\numberline {3.11}Conclusion}{63}{section.3.11}%
+\contentsline {chapter}{\numberline {4}Tests, Validation et Évaluation}{64}{chapter.4}%
+\contentsline {section}{\numberline {4.1}Introduction}{65}{section.4.1}%
+\contentsline {section}{\numberline {4.2}Méthodologie d'Évaluation}{65}{section.4.2}%
+\contentsline {section}{\numberline {4.3}Évaluation de la Qualité LLM avec DeepEval}{66}{section.4.3}%
+\contentsline {subsection}{\numberline {4.3.1}Intégration et configuration}{66}{subsection.4.3.1}%
+\contentsline {subsection}{\numberline {4.3.2}Analyse des traces d'exécution des agents}{67}{subsection.4.3.2}%
+\contentsline {subsection}{\numberline {4.3.3}Métriques de performance}{68}{subsection.4.3.3}%
+\contentsline {subsubsection}{\numberline {4.3.3.1}Lecture des résultats}{68}{subsubsection.4.3.3.1}%
+\contentsline {section}{\numberline {4.4}Validation Fonctionnelle par Scénarios}{69}{section.4.4}%
+\contentsline {subsection}{\numberline {4.4.1}Conception et motivation des scénarios}{69}{subsection.4.4.1}%
+\contentsline {subsection}{\numberline {4.4.2}Scénario 1 : déploiement complet en mode GitHub (Django)}{69}{subsection.4.4.2}%
+\contentsline {subsubsection}{\numberline {4.4.2.1}Résultats du pipeline de déploiement (A4)}{69}{subsubsection.4.4.2.1}%
+\contentsline {subsubsection}{\numberline {4.4.2.2}Résultats de l'audit de sécurité (A8)}{70}{subsubsection.4.4.2.2}%
+\contentsline {subsection}{\numberline {4.4.3}Scénario 2 : déploiement en mode Manifest}{70}{subsection.4.4.3}%
+\contentsline {subsubsection}{\numberline {4.4.3.1}Génération à partir d'un manifeste}{70}{subsubsection.4.4.3.1}%
+\contentsline {subsubsection}{\numberline {4.4.3.2}Une infrastructure produite sans partager le code source}{71}{subsubsection.4.4.3.2}%
+\contentsline {subsection}{\numberline {4.4.4}Synthèse des résultats de validation}{71}{subsection.4.4.4}%
+\contentsline {section}{\numberline {4.5}Positionnement selon les métriques DORA}{71}{section.4.5}%
+\contentsline {section}{\numberline {4.6}Validation des Besoins Non Fonctionnels}{72}{section.4.6}%
+\contentsline {section}{\numberline {4.7}Statut des Objectifs Initiaux}{73}{section.4.7}%
+\contentsline {section}{\numberline {4.8}Discussion des résultats}{74}{section.4.8}%
+\contentsline {section}{\numberline {4.9}Conclusion}{74}{section.4.9}%
+\contentsline {chapter}{CONCLUSION GÉNÉRALE ET PERSPECTIVES}{76}{chapter*.53}%
+\contentsline {chapter}{BIBLIOGRAPHIE / WEBOGRAPHIE}{77}{section*.54}%
+\contentsline {chapter}{ANNEXES}{81}{chapter*.56}%
+\contentsline {section}{\numberline {A.1}Extrait d'un manifeste Kubernetes généré}{81}{section.Alph0.1}%
+\contentsline {section}{\numberline {A.2}Catégories de la suite de tests du pipeline RAG}{81}{section.Alph0.2}%

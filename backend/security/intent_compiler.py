@@ -11,16 +11,51 @@ import httpx
 from datetime import datetime
 import structlog
 from backend.config import settings
-from backend.llm_factory import invoke_json_llm
+
 
 logger = structlog.get_logger()
 
 
 # ── Context Scorer ────────────────────────────────────────────────────────────
 
+async def _query_prometheus(client: httpx.AsyncClient, query: str) -> list:
+    """Exécute une requête PromQL et retourne les résultats."""
+    try:
+        resp = await client.get(
+            f"{settings.prometheus_url}/api/v1/query",
+            params={"query": query},
+        )
+        if resp.status_code == 200:
+            return resp.json().get("data", {}).get("result", [])
+    except Exception:
+        pass
+    return []
+
+
+async def _query_postgres_incidents() -> int:
+    """Compte les incidents des 7 derniers jours depuis PostgreSQL."""
+    try:
+        import asyncpg
+        conn = await asyncpg.connect(settings.database_url, timeout=3.0)
+        try:
+            row = await conn.fetchrow(
+                """
+                SELECT COUNT(*) AS cnt FROM deployments
+                WHERE status = 'FAILED'
+                  AND created_at >= NOW() - INTERVAL '7 days'
+                """
+            )
+            return int(row["cnt"]) if row else 0
+        finally:
+            await conn.close()
+    except Exception:
+        return 0
+
+
 async def _collect_signals(repo_info: dict = None) -> dict:
     """Collecte les 12 signaux contextuels automatiquement."""
     now = datetime.now()
+    detected = repo_info.get("detected", {}) if repo_info else {}
     signals = {
         "day_of_week": now.weekday(),
         "hour": now.hour,
@@ -30,25 +65,52 @@ async def _collect_signals(repo_info: dict = None) -> dict:
         "cloud_budget_percent": 75,
         "audit_in_days": 30,
         "cve_critical_count": 0,
-        "has_dockerfile": repo_info.get("detected", {}).get("has_dockerfile", False) if repo_info else False,
-        "language": repo_info.get("detected", {}).get("language", "unknown") if repo_info else "unknown",
-        "framework": repo_info.get("detected", {}).get("framework", "unknown") if repo_info else "unknown",
+        "has_dockerfile": detected.get("has_dockerfile", False),
+        "language": detected.get("language", "unknown"),
+        "framework": detected.get("framework", "unknown"),
         "urgent_keywords_detected": False,
     }
 
-    # Prometheus — error rate réel
-    try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
-            resp = await client.get(
-                f"{settings.prometheus_url}/api/v1/query",
-                params={"query": 'rate(http_requests_total{status=~"5.."}[5m])'}
-            )
-            if resp.status_code == 200:
-                results = resp.json().get("data", {}).get("result", [])
-                if results:
-                    signals["error_rate_prod"] = float(results[0]["value"][1])
-    except Exception:
-        pass
+    async with httpx.AsyncClient(timeout=2.0) as client:
+        # Prometheus — error rate réel (5xx/min)
+        results = await _query_prometheus(
+            client, 'rate(http_requests_total{status=~"5.."}[5m])'
+        )
+        if results:
+            try:
+                signals["error_rate_prod"] = float(results[0]["value"][1])
+            except Exception:
+                pass
+
+        # Prometheus — alertes actives → proxy pour incidents récents
+        alert_results = await _query_prometheus(
+            client, 'count(ALERTS{alertstate="firing"}) or vector(0)'
+        )
+        if alert_results:
+            try:
+                signals["incidents_last_7_days"] = int(float(alert_results[0]["value"][1]))
+            except Exception:
+                pass
+
+        # Prometheus — CVE critiques depuis Trivy operator
+        cve_results = await _query_prometheus(
+            client,
+            'sum(trivy_vulnerability_id{severity="CRITICAL"}) or vector(0)'
+        )
+        if cve_results:
+            try:
+                signals["cve_critical_count"] = int(float(cve_results[0]["value"][1]))
+            except Exception:
+                pass
+
+    # PostgreSQL — incidents FAILED sur 7 jours (fallback 0 si indispo)
+    if signals["incidents_last_7_days"] == 0:
+        signals["incidents_last_7_days"] = await _query_postgres_incidents()
+
+    logger.info("signals_collected",
+                error_rate=signals["error_rate_prod"],
+                incidents=signals["incidents_last_7_days"],
+                cve_critical=signals["cve_critical_count"])
 
     return signals
 
@@ -59,10 +121,15 @@ def _score_risk(signals: dict, raw_query: str) -> int:
         score += 40
     elif signals["day_of_week"] in [5, 6]:
         score += 30
-    if signals["hour"] >= 17:
-        score += 20
-    elif signals["hour"] >= 22 or signals["hour"] <= 6:
-        score += 30
+    # Bonus horaire — mutuellement exclusif (pas de double comptage).
+    # Heures à risque (mémoire épisodique) prioritaires, puis nuit, puis soir.
+    hour = signals["hour"]
+    if hour in (0, 10, 12, 16, 21):
+        score += 15          # heures à fort taux d'échec
+    elif hour >= 22 or hour <= 6:
+        score += 30          # nuit (hors heures de bureau)
+    elif hour >= 17:
+        score += 20          # soirée
     score += min(signals["incidents_last_7_days"] * 5, 20)
     if signals["error_rate_prod"] > 5.0:
         score += 25
@@ -125,60 +192,44 @@ def _choose_strategy(risk: int, cost: int, compliance: int, urgency: int) -> str
 
 # ── Decision Explainer — qwen3:8b via LangChain ───────────────────────────────
 
-EXPLAINER_SYSTEM = """Tu es un expert DevOps. Tu expliques des décisions de déploiement
-de façon claire et concise en français. Réponds toujours en JSON."""
-
 async def _explain_decision(
-    strategy: str, scores: dict, signals: dict, raw_query: str
+    strategy: str, scores: dict, signals: dict, _raw_query: str
 ) -> dict:
     """
-    qwen3:8b explique la décision via LangChain.
-    Le LLM n'a PAS décidé — il explique seulement.
+    Génère une explication déterministe basée uniquement sur les scores réels.
+    Pas de LLM — élimine les hallucinations (contextes inventés, urgences fictives).
     """
-    strategy_descriptions = {
-        "ROLLING":      "déploiement progressif pod par pod, zéro downtime",
-        "CANARY":       "test sur 5% du trafic d'abord",
-        "BLUE_GREEN":   "double environnement, rollback en 2 secondes",
-        "DARK_LAUNCH":  "déploiement silencieux, aucun utilisateur exposé",
-        "DEFER":        "reporter le déploiement à un moment favorable",
+    risk = scores.get("risk", 0)
+    cost = scores.get("cost", 0)
+    urgency = scores.get("urgency", 0)
+    hour = signals.get("hour", 12)
+    day = signals.get("day_name", "")
+
+    time_note = ""
+    if signals.get("day_of_week") in (4, 5):  # vendredi/samedi
+        time_note = f" Attention : déploiement {day} à {hour}h."
+    elif hour >= 18 or hour < 7:
+        time_note = f" Heure non standard ({hour}h)."
+
+    alt_map = {
+        "ROLLING":     "CANARY si trafic important",
+        "CANARY":      "BLUE_GREEN pour rollback instantané",
+        "BLUE_GREEN":  "ROLLING si infrastructure limitée",
+        "DARK_LAUNCH": "CANARY une fois le risque réduit",
+        "DEFER":       "Réessayer après correction des problèmes",
     }
 
-    prompt = f"""Explique cette décision DevOps en 2-3 phrases.
-
-Requête : "{raw_query}"
-Stratégie : {strategy} — {strategy_descriptions.get(strategy, "")}
-Scores :
-- Risque : {scores['risk']}/100 (jour: {signals['day_name']}, heure: {signals['hour']}h)
-- Coût : {scores['cost']}/100 (budget: {signals['cloud_budget_percent']}%)
-- Conformité : {scores['compliance']}/100 (audit dans {signals['audit_in_days']}j)
-- Urgence : {scores['urgency']}/100
-
-JSON attendu :
-{{"explanation": "explication courte ici", "alternative": "alternative ou null", "confirmation_required": true}}"""
-
-    fallback_map = {
-        "ROLLING":      "Conditions favorables. Déploiement progressif recommandé.",
-        "CANARY":       f"Risque modéré ({scores['risk']}/100). Test sur 5% du trafic.",
-        "BLUE_GREEN":   f"Urgence détectée. Double environnement pour rollback instantané.",
-        "DARK_LAUNCH":  f"Risque élevé ({scores['risk']}/100). Déploiement silencieux.",
-        "DEFER":        f"Risque trop élevé ({scores['risk']}/100). Reporter recommandé.",
+    explanations = {
+        "ROLLING":     f"Conditions stables (risque {risk}/100, coût {cost}/100). Déploiement progressif pod par pod sans interruption.",
+        "CANARY":      f"Risque modéré ({risk}/100). Test sur 5% du trafic avant promotion complète.{time_note}",
+        "BLUE_GREEN":  f"Urgence détectée ({urgency}/100) ou risque élevé ({risk}/100). Double environnement, rollback en 2 secondes.{time_note}",
+        "DARK_LAUNCH": f"Risque élevé ({risk}/100). Déploiement silencieux — aucun utilisateur exposé jusqu'à validation manuelle.",
+        "DEFER":       f"Risque trop élevé ({risk}/100) ou budget dépassé ({cost}/100). Reporter à un moment plus favorable.",
     }
-
-    result = await invoke_json_llm(
-        agent_name="intent_compiler",
-        prompt=prompt,
-        system_prompt=EXPLAINER_SYSTEM,
-        temperature=0.3,
-        fallback={
-            "explanation": fallback_map.get(strategy, "Stratégie sélectionnée."),
-            "alternative": None,
-            "confirmation_required": True,
-        }
-    )
 
     return {
-        "explanation": result.get("explanation", fallback_map.get(strategy, "")),
-        "alternative": result.get("alternative"),
+        "explanation": explanations.get(strategy, f"Stratégie {strategy} sélectionnée (risque {risk}/100)."),
+        "alternative": alt_map.get(strategy),
         "confirmation_required": True,
     }
 

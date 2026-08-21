@@ -1,0 +1,21 @@
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {4.1}Introduction}{\reset@font\mtcSfont 65}{section.4.1}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {4.2}Méthodologie d'Évaluation}{\reset@font\mtcSfont 65}{section.4.2}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {4.3}Évaluation de la Qualité LLM avec DeepEval}{\reset@font\mtcSfont 66}{section.4.3}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {4.3.1}Intégration et configuration}{\reset@font\mtcSSfont 66}{subsection.4.3.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {4.3.2}Analyse des traces d'exécution des agents}{\reset@font\mtcSSfont 67}{subsection.4.3.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {4.3.3}Métriques de performance}{\reset@font\mtcSSfont 68}{subsection.4.3.3}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {4.3.3.1}Lecture des résultats}{\reset@font\mtcSSSfont 68}{subsubsection.4.3.3.1}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {4.4}Validation Fonctionnelle par Scénarios}{\reset@font\mtcSfont 69}{section.4.4}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {4.4.1}Conception et motivation des scénarios}{\reset@font\mtcSSfont 69}{subsection.4.4.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {4.4.2}Scénario 1 : déploiement complet en mode GitHub (Django)}{\reset@font\mtcSSfont 69}{subsection.4.4.2}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {4.4.2.1}Résultats du pipeline de déploiement (A4)}{\reset@font\mtcSSSfont 69}{subsubsection.4.4.2.1}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {4.4.2.2}Résultats de l'audit de sécurité (A8)}{\reset@font\mtcSSSfont 70}{subsubsection.4.4.2.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {4.4.3}Scénario 2 : déploiement en mode Manifest}{\reset@font\mtcSSfont 70}{subsection.4.4.3}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {4.4.3.1}Génération à partir d'un manifeste}{\reset@font\mtcSSSfont 70}{subsubsection.4.4.3.1}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {4.4.3.2}Une infrastructure produite sans partager le code source}{\reset@font\mtcSSSfont 71}{subsubsection.4.4.3.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {4.4.4}Synthèse des résultats de validation}{\reset@font\mtcSSfont 71}{subsection.4.4.4}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {4.5}Positionnement selon les métriques DORA}{\reset@font\mtcSfont 71}{section.4.5}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {4.6}Validation des Besoins Non Fonctionnels}{\reset@font\mtcSfont 72}{section.4.6}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {4.7}Statut des Objectifs Initiaux}{\reset@font\mtcSfont 73}{section.4.7}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {4.8}Discussion des résultats}{\reset@font\mtcSfont 74}{section.4.8}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {4.9}Conclusion}{\reset@font\mtcSfont 74}{section.4.9}}

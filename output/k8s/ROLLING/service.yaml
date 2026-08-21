@@ -1,17 +1,17 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: fastapi-app-svc
+  name: bakerydemo-svc
   namespace: aida-staging
   labels:
-    app: fastapi-app
+    app: bakerydemo
     managed-by: aida
 spec:
   selector:
-    app: fastapi-app
+    app: bakerydemo
   ports:
   - name: http
     port: 80
-    targetPort: 5000
+    targetPort: 8000
     protocol: TCP
-  type: ClusterIP
+  type: NodePort

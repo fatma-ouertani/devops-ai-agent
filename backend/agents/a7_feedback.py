@@ -114,10 +114,50 @@ async def save_to_postgres(incident_data: dict, deployment_id: str) -> bool:
         return False
 
 
+async def execute_fix(incident_data: dict) -> dict:
+    """Exécute vraiment la commande kubectl de fix."""
+    import subprocess as _sp
+    fix_command = incident_data.get("fix_command", "")
+    needs_human = incident_data.get("needs_human_approval", True)
+    fix_risk = incident_data.get("fix_risk", 1.0)
+
+    if not fix_command:
+        return {"executed": False, "reason": "Pas de commande de fix disponible"}
+
+    if needs_human or fix_risk >= 0.7:
+        return {"executed": False, "reason": "Approbation humaine requise", "waiting_human": True}
+
+    # Exécution automatique — fix_risk < 0.7
+    try:
+        logger.info("a7_executing_fix", command=fix_command, fix_risk=fix_risk)
+        cmd_parts = fix_command.split()
+        result = _sp.run(
+            cmd_parts,
+            capture_output=True, text=True, timeout=60
+        )
+        success = result.returncode == 0
+        output = result.stdout[:500] if result.stdout else result.stderr[:300]
+        logger.info("a7_fix_executed",
+                   success=success,
+                   command=fix_command,
+                   output=output[:100])
+        return {
+            "executed": True,
+            "success": success,
+            "command": fix_command,
+            "output": output,
+            "fix_risk": fix_risk,
+        }
+    except Exception as e:
+        logger.warning("a7_fix_failed", error=str(e))
+        return {"executed": False, "reason": str(e)[:100]}
+
+
 async def run(task: dict) -> dict:
     """
     Point d'entrée de l'Agent A7 Feedback.
-    Appelé après chaque fix réussi par A6.
+    1. Exécute le fix kubectl si fix_risk < 0.7
+    2. Sauvegarde dans ChromaDB + PostgreSQL
     """
     params = task.get("params", {})
     incident_data = params.get("incident_data", {})
@@ -125,15 +165,20 @@ async def run(task: dict) -> dict:
 
     logger.info("a7_feedback_start",
                 deployment_id=deployment_id,
-                incident_type=incident_data.get("incident_type", "unknown"))
+                incident_type=incident_data.get("incident_type", "unknown"),
+                fix_risk=incident_data.get("fix_risk", 1.0))
 
-    # Sauvegarder dans le RAG
+    # Étape 1 — Exécuter le fix si auto-fixable
+    fix_result = await execute_fix(incident_data)
+
+    # Étape 2 — Sauvegarder dans RAG et PostgreSQL
+    incident_data["auto_resolved"] = fix_result.get("success", False)
     rag_saved = await save_to_rag(incident_data)
-
-    # Sauvegarder dans PostgreSQL
     pg_saved = await save_to_postgres(incident_data, deployment_id)
 
     logger.info("a7_feedback_done",
+                fix_executed=fix_result.get("executed", False),
+                fix_success=fix_result.get("success", False),
                 rag_saved=rag_saved,
                 pg_saved=pg_saved)
 
@@ -142,12 +187,17 @@ async def run(task: dict) -> dict:
         "agent": "A7",
         "deployment_id": deployment_id,
         "output": {
+            "fix_executed": fix_result.get("executed", False),
+            "fix_success": fix_result.get("success", False),
+            "fix_command": fix_result.get("command", ""),
+            "fix_output": fix_result.get("output", ""),
+            "waiting_human": fix_result.get("waiting_human", False),
             "rag_updated": rag_saved,
             "postgres_updated": pg_saved,
             "incident_type": incident_data.get("incident_type", "unknown"),
             "message": (
-                "Mémoire organisationnelle mise à jour — "
-                "AIDA sera plus intelligent pour ce type d'incident"
+                f"Fix {'exécuté automatiquement' if fix_result.get('success') else 'en attente approbation humaine'} — "
+                "Mémoire organisationnelle mise à jour"
             )
         }
     }

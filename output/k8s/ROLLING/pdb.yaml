@@ -1,10 +1,10 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: fastapi-app-pdb
+  name: bakerydemo-pdb
   namespace: aida-staging
 spec:
-  minAvailable: "50%"
+  maxUnavailable: 1
   selector:
     matchLabels:
-      app: fastapi-app
+      app: bakerydemo

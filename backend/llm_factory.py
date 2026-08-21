@@ -24,7 +24,6 @@ Modèles choisis selon LMArena benchmarks 2026 (open-source, Ollama) :
 
 from langchain_ollama import ChatOllama
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_core.output_parsers import JsonOutputParser
 import structlog
 import json
 
@@ -58,28 +57,23 @@ MODEL_MAP = {
 }
 
 
-def get_llm(agent_name: str, temperature: float = 0.1, json_mode: bool = False) -> ChatOllama:
+def get_llm(agent_name: str, temperature: float = 0.1, json_mode: bool = False,
+            num_predict: int = 2048, model: str = None) -> ChatOllama:
     """
     Retourne le bon LLM pour un agent donné.
-
-    agent_name  : nom de l'agent (voir MODEL_MAP)
-    temperature : 0.0 = déterministe, 1.0 = créatif
-                  On utilise 0.0-0.1 pour tout le code et les décisions
-                  On utilise 0.3 pour les explications NL
-    json_mode   : True = format JSON forcé (réduit les hallucinations de 60%)
-
-    Exemple d'utilisation dans un agent :
-        llm = get_llm("planner", temperature=0.1, json_mode=True)
-        response = await llm.ainvoke([HumanMessage(content=prompt)])
-        data = json.loads(response.content)
+    num_predict : contrôle la longueur max de la réponse.
+                  2048 = réponses longues (agents de génération de code)
+                  500  = réponses courtes (conversation, narrateur)
+    model       : override explicite du modèle (ex. "gemma3:4b" pour les questions
+                  conversationnelles rapides) — ignore le mapping agent_name.
     """
-    model_name = MODEL_MAP.get(agent_name, lambda: settings.ollama_model_light)()
+    model_name = model or MODEL_MAP.get(agent_name, lambda: settings.ollama_model_light)()
 
     kwargs = {
         "model": model_name,
         "base_url": settings.ollama_host,
         "temperature": temperature,
-        "num_predict": 512,
+        "num_predict": num_predict,
     }
 
     # JSON forcé — Structured Output Steering
@@ -98,6 +92,7 @@ async def invoke_llm(
     system_prompt: str = None,
     temperature: float = 0.1,
     json_mode: bool = False,
+    num_predict: int = 2048,
 ) -> str:
     """
     Fonction utilitaire — appelle un LLM et retourne la réponse texte.
@@ -107,7 +102,8 @@ async def invoke_llm(
     system_prompt : contexte permanent de l'agent (son rôle)
     prompt        : la requête spécifique à cette invocation
     """
-    llm = get_llm(agent_name, temperature=temperature, json_mode=json_mode)
+    llm = get_llm(agent_name, temperature=temperature, json_mode=json_mode,
+                  num_predict=num_predict)
 
     messages = []
     if system_prompt:
@@ -136,6 +132,7 @@ async def invoke_json_llm(
     system_prompt: str = None,
     temperature: float = 0.0,
     fallback: dict = None,
+    num_predict: int = 2048,
 ) -> dict:
     """
     Appelle un LLM en mode JSON et parse automatiquement la réponse.
@@ -150,6 +147,7 @@ async def invoke_json_llm(
             system_prompt=system_prompt,
             temperature=temperature,
             json_mode=True,
+            num_predict=num_predict,
         )
 
         clean = raw.strip()
@@ -196,6 +194,47 @@ async def invoke_json_llm(
         logger.error("llm_invoke_error", agent=agent_name, error=str(e))
         if fallback is not None:
             return fallback
+        raise
+
+
+async def invoke_chat_llm(
+    messages: list,
+    system_prompt: str,
+    num_predict: int = 400,
+    temperature: float = 0.3,
+    agent_name: str = "intent_compiler",
+) -> str:
+    """
+    LLM conversationnel avec historique.
+    - messages : liste de {role: "user"|"assistant", content: str}
+    - num_predict limité (400 tokens) → ~15-20s max au lieu de 2048 → 120s
+    - Retourne du texte libre, pas du JSON
+    """
+    from langchain_core.messages import AIMessage
+
+    model_name = MODEL_MAP.get(agent_name, lambda: settings.ollama_model_intent)()
+
+    llm = ChatOllama(
+        model=model_name,
+        base_url=settings.ollama_host,
+        temperature=temperature,
+        num_predict=num_predict,
+    )
+
+    lc_messages = [SystemMessage(content=system_prompt)]
+    for msg in messages:
+        if msg.get("role") == "user":
+            lc_messages.append(HumanMessage(content=msg["content"]))
+        elif msg.get("role") in ("assistant", "aida"):
+            lc_messages.append(AIMessage(content=msg["content"]))
+
+    try:
+        response = await llm.ainvoke(lc_messages)
+        logger.info("chat_llm_invoked", agent=agent_name, model=model_name,
+                    num_predict=num_predict, length=len(response.content))
+        return response.content.strip()
+    except Exception as e:
+        logger.error("chat_llm_failed", agent=agent_name, error=str(e))
         raise
 
 

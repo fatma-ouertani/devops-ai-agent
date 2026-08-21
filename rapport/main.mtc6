@@ -1,0 +1,20 @@
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {2.1}Introduction}{\reset@font\mtcSfont 21}{section.2.1}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {2.2}Analyse des Besoins}{\reset@font\mtcSfont 21}{section.2.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {2.2.1}Acteurs du système}{\reset@font\mtcSSfont 21}{subsection.2.2.1}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {a)}Les acteurs humains}{\reset@font\mtcPfont 21}{paragraph.2.2.1.0.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {2.2.2}Besoins fonctionnels}{\reset@font\mtcSSfont 22}{subsection.2.2.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {2.2.3}Besoins non fonctionnels}{\reset@font\mtcSSfont 24}{subsection.2.2.3}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {2.2.4}Besoins du domaine}{\reset@font\mtcSSfont 26}{subsection.2.2.4}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {2.2.5}Spécification des exigences (cas d'utilisation)}{\reset@font\mtcSSfont 26}{subsection.2.2.5}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {2.3}Architecture et Conception}{\reset@font\mtcSfont 30}{section.2.3}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {2.3.1}Conception globale}{\reset@font\mtcSSfont 30}{subsection.2.3.1}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {2.3.1.1}Architecture multi-agents et DAG d'exécution}{\reset@font\mtcSSSfont 30}{subsubsection.2.3.1.1}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {2.3.1.2}Flux de données et interactions entre composants}{\reset@font\mtcSSSfont 32}{subsubsection.2.3.1.2}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {2.3.1.3}Cycle de vie d'un déploiement}{\reset@font\mtcSSSfont 33}{subsubsection.2.3.1.3}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {2.3.2}Conception détaillée}{\reset@font\mtcSSfont 33}{subsection.2.3.2}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {2.3.2.1}Organisation modulaire du code}{\reset@font\mtcSSSfont 34}{subsubsection.2.3.2.1}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {2.3.2.2}Backend FastAPI et orchestration}{\reset@font\mtcSSSfont 34}{subsubsection.2.3.2.2}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {2.3.2.3}Frontend React et communication SSE}{\reset@font\mtcSSSfont 35}{subsubsection.2.3.2.3}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {2.3.2.4}Bases de données PostgreSQL, Redis, ChromaDB}{\reset@font\mtcSSSfont 36}{subsubsection.2.3.2.4}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {2.3.2.5}Vue de déploiement (architecture physique)}{\reset@font\mtcSSSfont 37}{subsubsection.2.3.2.5}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {2.4}Conclusion}{\reset@font\mtcSfont 37}{section.2.4}}

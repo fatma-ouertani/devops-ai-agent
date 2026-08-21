@@ -1,0 +1,35 @@
+\babel@toc {french}{}\relax 
+\thispagestyle {MyStyle}
+\thispagestyle {MyStyle}
+\addvspace {10\p@ }
+\contentsline {xchapter}{Contexte Général et État de l'Art}{2}{chapter.1}%
+\contentsline {figure}{\numberline {1.1}{\ignorespaces Logo du groupe Talan}}{4}{figure.caption.11}%
+\contentsline {figure}{\numberline {1.2}{\ignorespaces Le cycle DevOps et ses étapes d'automatisation}}{6}{figure.caption.13}%
+\contentsline {figure}{\numberline {1.3}{\ignorespaces Architecture globale de la plateforme AIDEN}}{13}{figure.caption.17}%
+\contentsline {figure}{\numberline {1.4}{\ignorespaces Diagramme de Gantt du projet AIDEN}}{19}{figure.caption.19}%
+\addvspace {10\p@ }
+\contentsline {xchapter}{Analyse et Conception}{20}{chapter.2}%
+\contentsline {figure}{\numberline {2.1}{\ignorespaces Diagramme de cas d'utilisation de la plateforme AIDEN}}{27}{figure.caption.29}%
+\contentsline {figure}{\numberline {2.2}{\ignorespaces Graphe d'exécution (DAG) orchestré par l'orchestrateur A0}}{31}{figure.caption.30}%
+\contentsline {figure}{\numberline {2.3}{\ignorespaces Diagramme de séquence d'un déploiement de bout en bout}}{32}{figure.caption.31}%
+\contentsline {figure}{\numberline {2.4}{\ignorespaces Diagramme d'états du cycle de vie d'un déploiement}}{33}{figure.caption.32}%
+\contentsline {figure}{\numberline {2.5}{\ignorespaces Diagramme de composants : organisation modulaire du backend}}{34}{figure.caption.33}%
+\contentsline {figure}{\numberline {2.6}{\ignorespaces Diagramme de déploiement : architecture physique de la plateforme}}{37}{figure.caption.36}%
+\addvspace {10\p@ }
+\contentsline {xchapter}{Implémentation d'AIDEN}{38}{chapter.3}%
+\contentsline {figure}{\numberline {3.1}{\ignorespaces Chaque modèle spécialisé sur son repère de référence : génération de code (HumanEval~\cite {humaneval}, d'après~\cite {qwen25coder}) et raisonnement mathématique (MATH-500, d'après~\cite {deepseekr1}). Les deux repères mesurent un taux de réussite, mais sur des tâches distinctes.}}{45}{figure.caption.37}%
+\contentsline {figure}{\numberline {3.2}{\ignorespaces Pipeline de recherche hybride du RAG d'AIDEN}}{47}{figure.caption.38}%
+\contentsline {figure}{\numberline {3.3}{\ignorespaces Pipeline d'ingestion et d'indexation de la base de connaissances}}{48}{figure.caption.39}%
+\contentsline {figure}{\numberline {3.4}{\ignorespaces Boucle d'auto-réparation : de la détection à la correction}}{52}{figure.caption.40}%
+\contentsline {figure}{\numberline {3.5}{\ignorespaces Tableau de bord Grafana « Node Exporter Full » intégré à la supervision d'AIDEN}}{53}{figure.caption.41}%
+\contentsline {figure}{\numberline {3.6}{\ignorespaces Boucle d'apprentissage par la mémoire épisodique}}{56}{figure.caption.44}%
+\contentsline {figure}{\numberline {3.7}{\ignorespaces Enchaînement des contrôles de sécurité Zero Trust}}{57}{figure.caption.45}%
+\contentsline {figure}{\numberline {3.8}{\ignorespaces Mécanisme de la stratégie blue-green}}{58}{figure.caption.46}%
+\contentsline {figure}{\numberline {3.9}{\ignorespaces Interface de chat conversationnel}}{59}{figure.caption.47}%
+\contentsline {figure}{\numberline {3.10}{\ignorespaces Suivi Kubernetes : pods du namespace \texttt {aida-staging} sur K3s Azure}}{60}{figure.caption.48}%
+\contentsline {figure}{\numberline {3.11}{\ignorespaces Fenêtre de sécurité et score d'audit}}{61}{figure.caption.49}%
+\contentsline {figure}{\numberline {3.12}{\ignorespaces Historique des déploiements et analytiques}}{62}{figure.caption.50}%
+\addvspace {10\p@ }
+\contentsline {xchapter}{Tests, Validation et Évaluation}{64}{chapter.4}%
+\contentsline {figure}{\numberline {4.1}{\ignorespaces Les trois niveaux de la stratégie de tests d'AIDEN}}{65}{figure.caption.51}%
+\vspace {0.3cm}

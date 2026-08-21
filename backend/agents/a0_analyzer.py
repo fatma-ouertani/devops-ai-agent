@@ -336,7 +336,7 @@ async def analyze_repo_existing(repo_url: str, repo_info: dict) -> dict:
     token = ""
     try:
         import hvac
-        client = hvac.Client(url=settings.vault_url, token=settings.vault_token)
+        client = hvac.Client(url=settings.vault_addr, token=settings.vault_token)
         secret = client.secrets.kv.v2.read_secret_version(path="github")
         token = secret["data"]["data"].get("token", "")
     except Exception:
@@ -373,12 +373,66 @@ async def analyze_repo_existing(repo_url: str, repo_info: dict) -> dict:
 
     # Analyser chaque composant
     analysis = {
-        "repo": repo_path,
+        "repo": repo_path.split("/")[-1] if "/" in repo_path else repo_path,
+        "owner": repo_path.split("/")[0] if "/" in repo_path else "",
+        "name": repo_path.split("/")[-1] if "/" in repo_path else repo_path,
         "dockerfile": _analyze_dockerfile(dockerfile_content),
         "pipeline": _analyze_pipeline(pipeline_content),
         "terraform": _analyze_terraform(terraform_content),
         "kubernetes": _analyze_kubernetes(k8s_files),
     }
+
+    # ── Enrichissement depuis l'analyse profonde de github_mcp_tool ──────────
+    existing_files = repo_info.get("detected", {}).get("existing_files", {})
+
+    if existing_files.get("cicd"):
+        deep = existing_files["cicd"]
+        extra_issues = deep.get("issues", [])
+        score = deep.get("quality_score", 100)
+        analysis["pipeline"]["quality_score"] = score
+        analysis["pipeline"]["issues"] = list({
+            *analysis["pipeline"].get("issues", []),
+            *extra_issues
+        })
+        if analysis["pipeline"]["state"] == "EXIST" and score < 70:
+            analysis["pipeline"]["state"] = "INCOMPLETE"
+            analysis["pipeline"]["action"] = "FIX"
+            analysis["pipeline"]["message"] = (
+                f"Pipeline détecté mais qualité insuffisante (score {score}/100)"
+            )
+
+    if existing_files.get("terraform"):
+        deep = existing_files["terraform"]
+        extra_issues = deep.get("issues", [])
+        score = deep.get("quality_score", 100)
+        analysis["terraform"]["quality_score"] = score
+        analysis["terraform"]["issues"] = list({
+            *analysis["terraform"].get("issues", []),
+            *extra_issues
+        })
+        if analysis["terraform"]["state"] == "EXIST" and score < 70:
+            analysis["terraform"]["state"] = "INCOMPLETE"
+            analysis["terraform"]["action"] = "COMPLETE"
+            analysis["terraform"]["message"] = (
+                f"Terraform détecté mais qualité insuffisante (score {score}/100)"
+            )
+
+    if existing_files.get("kubernetes"):
+        deep = existing_files["kubernetes"]
+        extra_issues = deep.get("issues", [])
+        score = deep.get("quality_score", 100)
+        analysis["kubernetes"]["quality_score"] = score
+        analysis["kubernetes"]["issues"] = list({
+            *analysis["kubernetes"].get("issues", []),
+            *extra_issues
+        })
+        if analysis["kubernetes"]["state"] == "EXIST" and score < 70:
+            analysis["kubernetes"]["state"] = "INCOMPLETE"
+            analysis["kubernetes"]["action"] = "COMPLETE"
+            analysis["kubernetes"]["message"] = (
+                f"Manifests K8s détectés mais qualité insuffisante (score {score}/100): "
+                + ", ".join(extra_issues[:3])
+            )
 
     # Générer les instructions pour chaque agent
     analysis["agent_instructions"] = _build_agent_instructions(analysis)
@@ -405,7 +459,12 @@ async def analyze_repo_existing(repo_url: str, repo_info: dict) -> dict:
                 repo=repo_path,
                 exist=analysis["summary"]["exist"],
                 incomplete=analysis["summary"]["incomplete"],
-                absent=analysis["summary"]["absent"])
+                absent=analysis["summary"]["absent"],
+                quality_scores={
+                    "cicd": existing_files.get("cicd", {}).get("quality_score"),
+                    "terraform": existing_files.get("terraform", {}).get("quality_score"),
+                    "kubernetes": existing_files.get("kubernetes", {}).get("quality_score"),
+                })
 
     return analysis
 

@@ -1,0 +1,46 @@
+\chapter*{ANNEXES}
+\markboth{\MakeUppercase{ANNEXES}}{}
+\addcontentsline{toc}{chapter}{ANNEXES}
+\adjustmtc
+\thispagestyle{MyStyle}
+
+%% add to table of contents : Annexe.1
+\makeatletter\renewcommand\thesection{A.\@arabic\c@section}\makeatother
+
+%add spacing in the table of figures
+\addtocontents{lof}{\vspace{0.3cm}}
+
+\appendix
+\renewcommand{\thefigure}{A.\arabic{figure}}
+\setcounter{figure}{0}
+\section{Extrait d'un manifeste Kubernetes généré}\label{annexe:manifeste}
+L'extrait ci-dessous provient d'un manifeste de déploiement produit automatiquement par l'agent de déploiement (A4). Il illustre les garde-fous de production insérés d'office : limites de ressources, sondes de vivacité (\textit{liveness}) et de disponibilité (\textit{readiness}).\par
+
+\begin{verbatim}
+resources:
+  requests: { cpu: "100m", memory: "128Mi" }
+  limits:   { cpu: "500m", memory: "256Mi" }
+livenessProbe:
+  httpGet: { path: /health, port: 8000 }
+  initialDelaySeconds: 30
+  periodSeconds: 10
+readinessProbe:
+  httpGet: { path: /health, port: 8000 }
+  initialDelaySeconds: 15
+  periodSeconds: 5
+\end{verbatim}
+
+\section{Catégories de la suite de tests du pipeline RAG}\label{annexe:rag-tests}
+La validation du pipeline de recherche documentaire s'appuie sur une suite de tests organisée en neuf catégories, résumées ci-dessous.\par
+
+\begin{itemize}
+    \item \textbf{T1} : connexion à ChromaDB et comptage des documents indexés ;
+    \item \textbf{T2} : recherche sémantique sur dix questions en français ;
+    \item \textbf{T3} : recherche sémantique sur cinq questions en anglais ;
+    \item \textbf{T4} : questions pièges hors-sujet, pour vérifier le filtrage du bruit ;
+    \item \textbf{T5} : recherche lexicale BM25 sur des termes techniques exacts ;
+    \item \textbf{T6} : recherche hybride complète avec fusion des deux branches ;
+    \item \textbf{T7} : interrogation de l'interface conversationnelle par requêtes HTTP ;
+    \item \textbf{T8} : validation du découpage des documents en fragments ;
+    \item \textbf{T9} : extraction des explications depuis la mémoire épisodique.
+\end{itemize}

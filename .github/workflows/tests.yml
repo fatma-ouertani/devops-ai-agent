@@ -1,0 +1,320 @@
+name: AIDA — Tests automatiques
+
+on:
+  push:
+    branches: [main, develop, "feat/**"]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      run_e2e:
+        description: "Inclure les tests E2E (minikube) ?"
+        required: false
+        default: "false"
+        type: choice
+        options: ["true", "false"]
+
+env:
+  PYTHON_VERSION: "3.11"
+  PYTHONPATH: "."
+
+# ── Droits minimaux ────────────────────────────────────────────────────────────
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+
+jobs:
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Job 1 — Tests unitaires (rapides, aucune dépendance externe)
+  # Tourne sur chaque push — < 60s
+  # ════════════════════════════════════════════════════════════════════════════
+  unit-tests:
+    name: "Tests unitaires"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Installer les dépendances
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio pytest-timeout pytest-cov pyyaml
+
+      - name: Créer un .env minimal pour les tests
+        run: |
+          cat > .env << 'EOF'
+          APP_ENV=test
+          AIDA_APPLY_K8S=false
+          POSTGRES_HOST=localhost
+          POSTGRES_DB=aida_test
+          POSTGRES_USER=aida_user
+          POSTGRES_PASSWORD=test_password
+          REDIS_URL=redis://localhost:6379
+          OLLAMA_HOST=http://localhost:11434
+          EOF
+
+      - name: Tests unitaires (sans K8s, sans Ollama, sans ChromaDB)
+        run: |
+          pytest tests/ \
+            -m "unit and not llm and not integration and not e2e" \
+            -v \
+            --timeout=30 \
+            --tb=short \
+            --cov=backend/agents \
+            --cov-report=xml \
+            --cov-report=term-missing \
+            -p no:warnings
+        env:
+          AIDA_APPLY_K8S: "false"
+          APP_ENV: "test"
+
+      - name: Rapport de couverture
+        uses: codecov/codecov-action@v4
+        if: always()
+        with:
+          files: ./coverage.xml
+          flags: unit-tests
+          fail_ci_if_error: false
+
+      - name: Métriques A6 (rapport Precision/Recall/F1)
+        run: |
+          python -m tests.test_a6_metrics
+        env:
+          AIDA_APPLY_K8S: "false"
+          APP_ENV: "test"
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Job 2 — Tests d'intégration (ChromaDB + Redis via services Docker)
+  # Tourne sur PR vers main/develop
+  # ════════════════════════════════════════════════════════════════════════════
+  integration-tests:
+    name: "Tests d'intégration (ChromaDB + Redis)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+
+    services:
+      chromadb:
+        image: chromadb/chroma:latest
+        ports:
+          - 8001:8000
+        options: >-
+          --health-cmd "curl -sf http://localhost:8000/api/v1/heartbeat || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Installer les dépendances
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio pytest-timeout httpx
+
+      - name: Créer un .env pour l'intégration
+        run: |
+          cat > .env << 'EOF'
+          APP_ENV=test
+          AIDA_APPLY_K8S=false
+          CHROMA_HOST=localhost
+          CHROMA_PORT=8001
+          REDIS_URL=redis://localhost:6379
+          POSTGRES_HOST=localhost
+          POSTGRES_DB=aida_test
+          POSTGRES_USER=aida_user
+          POSTGRES_PASSWORD=test_password
+          OLLAMA_HOST=http://localhost:11434
+          EOF
+
+      - name: Attendre que ChromaDB soit prêt
+        run: |
+          for i in $(seq 1 20); do
+            curl -sf http://localhost:8001/api/v1/heartbeat && break
+            echo "Tentative $i/20 — ChromaDB pas encore prêt..."
+            sleep 3
+          done
+
+      - name: Seed ChromaDB avec les données de test
+        run: |
+          python -m backend.scripts.seed_knowledge_base || echo "Seed partiel — tests continueront"
+        env:
+          CHROMA_HOST: localhost
+          CHROMA_PORT: "8001"
+        continue-on-error: true
+
+      - name: Tests d'intégration RAG
+        run: |
+          python -m backend.scripts.test_rag
+        env:
+          CHROMA_HOST: localhost
+          CHROMA_PORT: "8001"
+        continue-on-error: true
+
+      - name: Tests d'intégration pytest
+        run: |
+          pytest tests/ \
+            -m "integration and not e2e and not llm" \
+            -v \
+            --timeout=60 \
+            --tb=short
+        env:
+          AIDA_APPLY_K8S: "false"
+          CHROMA_HOST: "localhost"
+          CHROMA_PORT: "8001"
+          REDIS_URL: "redis://localhost:6379"
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Job 3 — Tests E2E avec minikube
+  # Tourne uniquement sur push vers main OU workflow_dispatch avec run_e2e=true
+  # ════════════════════════════════════════════════════════════════════════════
+  e2e-tests:
+    name: "Tests E2E (minikube)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: |
+      github.ref == 'refs/heads/main' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.run_e2e == 'true')
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Installer les dépendances Python
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio pytest-timeout httpx
+
+      - name: Installer et démarrer minikube
+        uses: medyagh/setup-minikube@latest
+        with:
+          minikube-version: "1.33.0"
+          driver: docker
+          container-runtime: containerd
+          cpus: 2
+          memory: 4096m
+          wait: true
+
+      - name: Vérifier que minikube est opérationnel
+        run: |
+          minikube status
+          kubectl cluster-info
+          kubectl get nodes
+
+      - name: Précharger les images utilisées par AIDA dans minikube
+        run: |
+          # Pré-charger nginx:alpine pour les tests E2E (évite ErrImagePull en CI)
+          docker pull nginx:alpine
+          minikube image load nginx:alpine
+          echo "Image nginx:alpine chargée dans minikube"
+
+      - name: Créer un .env pour E2E
+        run: |
+          cat > .env << 'EOF'
+          APP_ENV=test
+          AIDA_APPLY_K8S=true
+          CHROMA_HOST=localhost
+          CHROMA_PORT=8001
+          REDIS_URL=redis://localhost:6379
+          POSTGRES_HOST=localhost
+          POSTGRES_DB=aida_test
+          POSTGRES_USER=aida_user
+          POSTGRES_PASSWORD=test_password
+          OLLAMA_HOST=http://localhost:11434
+          EOF
+
+      - name: Tests E2E
+        run: |
+          pytest tests/test_e2e_deployment.py \
+            -m e2e \
+            -v \
+            -s \
+            --timeout=300 \
+            --tb=long
+        env:
+          AIDA_APPLY_K8S: "true"
+
+      - name: Rapport pods après tests (debug si échec)
+        if: failure()
+        run: |
+          echo "=== Pods dans tous les namespaces ==="
+          kubectl get pods --all-namespaces || true
+          echo "=== Events dans aida-e2e-test ==="
+          kubectl get events -n aida-e2e-test --sort-by=.lastTimestamp || true
+          echo "=== Logs A6 E2E ==="
+          kubectl logs -l managed-by=aida-test --all-containers=true -n aida-e2e-test || true
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Job 4 — Build Docker + scan Trivy (inchangé, indépendant des tests)
+  # ════════════════════════════════════════════════════════════════════════════
+  docker-build:
+    name: "Build Docker + Scan Trivy"
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    timeout-minutes: 20
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image Docker
+        run: docker build -t aida:${{ github.sha }} .
+
+      - name: Scan Trivy CVE
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: "aida:${{ github.sha }}"
+          severity: "CRITICAL,HIGH"
+          exit-code: "0"
+          format: "table"
+
+      - name: Login vers ghcr.io
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push vers ghcr.io
+        if: github.ref == 'refs/heads/main'
+        run: |
+          docker tag aida:${{ github.sha }} ghcr.io/${{ github.repository }}:${{ github.sha }}
+          docker tag aida:${{ github.sha }} ghcr.io/${{ github.repository }}:latest
+          docker push ghcr.io/${{ github.repository }}:${{ github.sha }}
+          docker push ghcr.io/${{ github.repository }}:latest

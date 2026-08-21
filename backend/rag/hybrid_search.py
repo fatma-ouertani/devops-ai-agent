@@ -250,7 +250,10 @@ def _rerank(query: str, candidates: list, top_n: int = RERANKER_TOP_N) -> list:
         # Trier par reranker_score décroissant
         subset.sort(key=lambda x: x["reranker_score"], reverse=True)
         logger.info("reranker_applied", query=query[:50], top_n=top_n)
-        return subset + candidates[top_n:]
+        # Les candidats hors top_n n'ont pas été rerankés → leur donner un
+        # reranker_score (= rrf_score) pour rester cohérents (sinon KeyError plus loin).
+        tail = [{**c, "reranker_score": c.get("rrf_score", 0.0)} for c in candidates[top_n:]]
+        return subset + tail
 
     except Exception as e:
         logger.warning("reranker_failed", error=str(e))
@@ -364,7 +367,7 @@ async def hybrid_search(
     # On utilise reranker_score si disponible, sinon rrf_score normalisé
     # Normaliser rrf_score max → 1.0 pour comparaison avec min_relevance
     score_field = "reranker_score" if "reranker_score" in merged[0] else "rrf_score"
-    max_rrf = max(c[score_field] for c in merged) or 1.0
+    max_rrf = max((c.get(score_field, 0) for c in merged), default=0) or 1.0
 
     final = []
     for c in merged[:top_k * 2]:  # Prendre plus large, filtrer ensuite

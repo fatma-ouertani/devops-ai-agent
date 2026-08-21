@@ -1,0 +1,745 @@
+\chapter{Analyse et Conception}\label{chap:conception}
+\begin{spacing}{1.2}
+\minitoc % Affiche la minitoc du chapitre
+\thispagestyle{MyStyle}
+\end{spacing}
+\clearpage
+
+\section{Introduction}\label{sec:ch2-intro}
+
+Le chapitre précédent a répondu à deux questions : \emph{pourquoi} AIDEN, et \emph{quoi}. Reste la plus délicate, celle du \emph{comment}. C'est tout l'objet de ce chapitre, qui fait le pont entre l'idée et le code.
+
+Nous procédons en deux temps. D'abord l'analyse des besoins : qui va se servir de la plateforme, ce qu'elle doit savoir faire, et sous quelles contraintes de qualité. Cette étape n'est pas une formalité, car c'est elle qui fixe le cahier des charges auquel l'implémentation devra ensuite rendre des comptes. Nous recensons donc les acteurs, puis les besoins fonctionnels, non fonctionnels et métier, avant de formaliser le tout par des cas d'utilisation.
+
+Vient ensuite la conception proprement dite. Nous partons d'une vue globale, en montrant comment les grandes briques s'emboîtent et comment le graphe d'exécution (\ac{DAG}) orchestre les agents, puis nous zoomons sur les composants qui portent le plus de logique : le backend \ac{API}, le frontend et son canal temps réel, et les trois bases de données qui, chacune à sa manière, font tourner l'ensemble.
+
+\section{Analyse des Besoins}\label{sec:analyse-besoins}
+
+Avant d'écrire la moindre ligne de code, il a fallu répondre à une question simple en apparence : à quoi AIDEN doit-elle servir, et pour qui ? L'analyse qui suit part des usages réels visés, par exemple un ingénieur qui veut déployer une application sans rédiger lui-même ses manifestes, pour en déduire méthodiquement les acteurs, les fonctions attendues et les exigences de qualité.
+
+\subsection{Acteurs du système}\label{subsec:acteurs}
+
+Un acteur, au sens de l'analyse, c'est toute entité qui interagit avec le système : un humain derrière son écran, mais aussi un service externe que la plateforme sollicite. AIDEN en distingue deux catégories.
+
+\paragraph{Les acteurs humains} sont au nombre de quatre, organisés en une hiérarchie de droits strictement cumulative : chaque rôle hérite des permissions de celui qui le précède, et y ajoute les siennes. Ce choix, appelé \ac{RBAC} (\textit{Role-Based Access Control}), évite de multiplier les cas particuliers. Un \textit{Ops}, par exemple, peut tout ce que peut un \textit{Développeur}, plus la gestion de l'infrastructure et des secrets. Le~\autoref{tab:acteurs} détaille cette hiérarchie.
+
+\begingroup
+\renewcommand{\arraystretch}{1.35}
+\begin{longtable}{|>{\centering\arraybackslash}p{2.1cm}|>{\centering\arraybackslash}p{1.1cm}|p{6.3cm}|p{4.0cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Rôle} & \textbf{Niveau} & \textbf{Responsabilités} & \textbf{Droits ajoutés} \\
+\hline
+\endfirsthead
+\multicolumn{4}{c}{\tablename\ \thetable\ -- \textit{suite}}\\
+\hline
+\rowcolor{tableRow1}
+\textbf{Rôle} & \textbf{Niveau} & \textbf{Responsabilités} & \textbf{Droits ajoutés} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Acteurs humains et hiérarchie des rôles (RBAC)}\label{tab:acteurs}\\
+\endlastfoot
+Viewer & 1 & Observe sans jamais rien déclencher : consultation des déploiements, des métriques et de l'historique. & Lecture seule (métriques, état du cluster, épisodes). \\
+\hline
+Développeur & 2 & Lance des déploiements à partir d'une requête en langage naturel et suit leur exécution. & Chat/déploiement, parsing de manifeste, évaluation qualité. \\
+\hline
+Ops & 3 & Valide les actions critiques (\textit{Human-in-the-loop}), gère l'infrastructure et les secrets. & Approbation de déploiement, accès Vault, confirmation des corrections. \\
+\hline
+Admin & 4 & Administre la plateforme de bout en bout et gère les comptes. & Configuration globale, suppression, gestion des utilisateurs. \\
+\hline
+\end{longtable}
+\endgroup
+
+AIDEN dépend aussi de systèmes tiers, qu'elle pilote ou qu'elle interroge pour mener sa mission à bien. Ces \textbf{acteurs externes} ne sont pas des personnes mais des services : les \textbf{dépôts GitHub}, que la plateforme clone puis alimente en artefacts générés ; le \textbf{cluster K3s} hébergé sur Azure, cible réelle des déploiements ; et \textbf{Ollama}, le moteur qui exécute les \ac{LLM} en local. S'y ajoutent les outils de sécurité (Bandit, Checkov, Trivy, OPA, SonarQube) que sollicite l'agent d'audit.
+
+\subsection{Besoins fonctionnels}\label{subsec:besoins-fonctionnels}
+
+Les besoins fonctionnels décrivent ce que la plateforme doit \emph{faire}. Nous les avons regroupés par grande capacité, en suivant le parcours d'une requête depuis sa formulation jusqu'à l'apprentissage qui clôt le cycle. Le~\autoref{tab:besoins-fonctionnels} les récapitule.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{1.2cm}|p{5.0cm}|p{7.6cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{ID} & \textbf{Besoin} & \textbf{Description} \\
+\hline
+\endfirsthead
+\multicolumn{3}{c}{\tablename\ \thetable\ -- \textit{suite}}\\
+\hline
+\rowcolor{tableRow1}
+\textbf{ID} & \textbf{Besoin} & \textbf{Description} \\
+\hline
+\endhead
+\hline
+\multicolumn{3}{r}{\textit{suite page suivante}}\\
+\endfoot
+\hline
+\caption{Besoins fonctionnels de la plateforme AIDEN}\label{tab:besoins-fonctionnels}\\
+\endlastfoot
+BF-01 & Authentification \& autorisation & Authentifier l'utilisateur (\ac{JWT}) et filtrer chaque action selon son rôle. \\
+\hline
+BF-02 & Requête en langage naturel & Accepter un besoin exprimé en français ou en anglais, sans syntaxe imposée. \\
+\hline
+BF-03 & Analyse du dépôt & Détecter langage et framework, puis qualifier l'état des artefacts existants (EXIST, INCOMPLETE, INCORRECT ou ABSENT). \\
+\hline
+BF-04 & Compréhension d'intention & Évaluer la requête sur quatre axes (risque, coût, conformité, urgence) et en déduire une stratégie de déploiement. \\
+\hline
+BF-05 & Planification & Traduire l'intention en un graphe de tâches (\ac{DAG}) ordonné par dépendances. \\
+\hline
+BF-06 & Génération d'infrastructure & Produire le code Terraform (\ac{IaC}) adapté à la pile détectée. \\
+\hline
+BF-07 & Génération de pipeline & Produire un workflow GitHub Actions de \ac{CICD} versionnable. \\
+\hline
+BF-08 & Déploiement Kubernetes & Générer les manifestes et déployer sur le cluster K3s, selon la stratégie retenue (rolling, canary, blue-green, dark launch). \\
+\hline
+BF-09 & Validation humaine (HITL) & Suspendre toute action critique tant qu'un Ops ne l'a pas explicitement approuvée. \\
+\hline
+BF-10 & Audit de sécurité & Scanner code, dépendances, image et manifestes via cinq outils, et consolider un score. \\
+\hline
+BF-11 & Supervision & Surveiller la santé des pods et exposer des métriques (Prometheus). \\
+\hline
+BF-12 & Auto-réparation & Diagnostiquer une défaillance par une analyse 5-Why et proposer un correctif. \\
+\hline
+BF-13 & Streaming temps réel & Diffuser chaque étape d'exécution au fil de l'eau via \ac{SSE}. \\
+\hline
+BF-14 & Mémoire \& apprentissage & Conserver chaque exécution (mémoire épisodique) et réutiliser les leçons passées. \\
+\hline
+BF-15 & Historique \& analytiques & Restituer les déploiements passés et des indicateurs agrégés. \\
+\hline
+\end{longtable}
+\endgroup
+
+\subsection{Besoins non fonctionnels}\label{subsec:besoins-non-fonctionnels}
+
+Un système peut cocher toutes les fonctions attendues et rester inutilisable, parce que trop lent, trop fragile ou trop peu sûr. Les besoins non fonctionnels fixent ce niveau de qualité. Pour AIDEN, quatre d'entre eux ont pesé plus lourd que les autres dès la conception : la \textbf{confidentialité} (d'où le choix des \ac{LLM} locaux, qui commande toute l'architecture), la \textbf{sécurité} (approche Zero Trust), la \textbf{réactivité} (le \ac{SSE}, pour ne jamais laisser l'utilisateur devant un écran figé) et la \textbf{résilience} (une chaîne qui se répare au lieu de s'arrêter). Le~\autoref{tab:besoins-non-fonctionnels} en donne le détail.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{1.4cm}|p{3.6cm}|p{8.8cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{ID} & \textbf{Catégorie} & \textbf{Exigence} \\
+\hline
+\endfirsthead
+\multicolumn{3}{c}{\tablename\ \thetable\ -- \textit{suite}}\\
+\hline
+\rowcolor{tableRow1}
+\textbf{ID} & \textbf{Catégorie} & \textbf{Exigence} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Besoins non fonctionnels de la plateforme AIDEN}\label{tab:besoins-non-fonctionnels}\\
+\endlastfoot
+BNF-01 & Confidentialité & Aucune donnée ni aucun code ne doit quitter l'infrastructure : les modèles s'exécutent en local via Ollama, sans API cloud. \\
+\hline
+BNF-02 & Sécurité & Zero Trust : authentification \ac{JWT}, \ac{RBAC} à quatre rôles, secrets centralisés dans Vault, validation humaine des actions critiques. \\
+\hline
+BNF-03 & Réactivité & L'utilisateur voit progresser son déploiement en continu ; les étapes sont diffusées en \ac{SSE} sans rechargement de page. \\
+\hline
+BNF-04 & Performance & Le backend reste réactif sous charge : les appels bloquants (build, kubectl) tournent hors de la boucle d'événements. \\
+\hline
+BNF-05 & Résilience & Une défaillance ne fige pas la chaîne : détection, diagnostic 5-Why et tentative de correction automatique. \\
+\hline
+BNF-06 & Disponibilité & Les déploiements survivent aux mises à jour grâce à l'\ac{HPA}, au \ac{PDB} et à un \textit{rolling update} sans interruption. \\
+\hline
+BNF-07 & Maintenabilité & La séparation en agents à responsabilité unique isole les évolutions et circonscrit les pannes. \\
+\hline
+BNF-08 & Portabilité & Tout est conteneurisé (Docker) et déployé sur Kubernetes, indépendamment de la machine hôte. \\
+\hline
+BNF-09 & Utilisabilité & Interface React de type \ac{SPA}, claire et épurée, pensée pour un usage sans formation préalable. \\
+\hline
+BNF-10 & Observabilité & Journalisation structurée et métriques exposées pour suivre et diagnostiquer chaque exécution. \\
+\hline
+\end{longtable}
+\endgroup
+
+Ces exigences ne pèsent pas toutes du même poids, et certaines entrent même en tension. La confidentialité, par exemple, impose l'exécution locale des modèles, ce qui se paie en latence et en ressources : un arbitrage assumé, où la maîtrise des données prime sur la vitesse brute. De même, la sécurité multiplie les contrôles à chaque action, au risque d'alourdir le parcours ; c'est pourquoi ces contrôles ont été pensés pour rester transparents tant que l'utilisateur agit dans son périmètre de droits.
+
+La réactivité et la résilience, quant à elles, se renforcent mutuellement. Le streaming en temps réel n'améliore pas seulement le confort d'usage : il rend visibles les défaillances dès qu'elles surviennent, ce qui alimente directement la boucle d'auto-réparation. Un système qui montre ce qu'il fait est aussi un système que l'on répare plus vite. C'est cette cohérence entre les exigences, davantage que chacune prise isolément, qui a guidé la conception d'ensemble.
+
+\subsection{Besoins du domaine}\label{subsec:besoins-domaine}
+
+Certaines contraintes ne viennent ni de l'utilisateur ni de la qualité de service, mais du domaine lui-même. Le DevOps et Kubernetes imposent en effet leurs propres règles, qu'AIDEN doit respecter sous peine de produire des artefacts inutilisables. Trois familles se dégagent.
+
+\begin{itemize}
+    \item \textbf{Validité syntaxique et sémantique des artefacts.} Un manifeste Kubernetes doit passer la validation de \texttt{kubectl}, un fichier Terraform doit être du \ac{HCL} correct, un workflow GitHub Actions doit respecter le schéma YAML attendu. Générer du texte plausible ne suffit pas : il doit s'exécuter réellement.
+    \item \textbf{Conformité aux bonnes pratiques.} Les ressources (CPU, mémoire) sont dimensionnées selon le framework détecté ; chaque déploiement embarque des sondes \textit{liveness} et \textit{readiness}, un \ac{HPA} et un \ac{PDB} ; les politiques OPA vérifient que rien ne tourne en tant que \texttt{root} ni sans limites. Dans un contexte de production, ces règles ne sont pas optionnelles.
+    \item \textbf{Cloisonnement et traçabilité.} Tout est déployé dans le namespace dédié \texttt{aida-staging}, étiqueté \texttt{managed-by: aida}\footnote{Les identifiants techniques en minuscules (le namespace \texttt{aida-staging}, le label \texttt{managed-by: aida} ou encore le fichier \texttt{aida-manifest.md}) conservent le nom de code initial du projet et restent inchangés dans le code réellement déployé ; ils désignent la même plateforme, renommée AIDEN.}, ce qui permet d'identifier, de superviser et de nettoyer sans risque les ressources créées par la plateforme.
+\end{itemize}
+
+\subsection{Spécification des exigences (cas d'utilisation)}\label{subsec:cas-utilisation}
+
+Pour donner corps à ces besoins, nous les avons formalisés sous forme de cas d'utilisation \ac{UML}. Le~\autoref{fig:usecase} en présente le diagramme d'ensemble.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.98\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\small,
+  uc/.style={draw=reportType, fill=tableRow1!40, ellipse, minimum width=4.4cm, minimum height=0.8cm, align=center, inner sep=1pt, font=\footnotesize},
+  ext/.style={draw=Gris1, fill=Gris2, rounded corners=3pt, minimum width=2.3cm, minimum height=0.9cm, align=center, font=\footnotesize},
+  assoc/.style={draw=Gris1, line width=0.4pt},
+  gen/.style={-{Triangle[open, length=3mm, width=3mm]}, draw=reportType, dashed, line width=0.6pt},
+  actorlbl/.style={font=\scriptsize\bfseries, align=center}
+]
+\tikzset{actor/.pic={
+  \draw[thick] (0,0.55) circle (0.17);
+  \draw[thick] (0,0.38) -- (0,-0.08);
+  \draw[thick] (-0.27,0.20) -- (0.27,0.20);
+  \draw[thick] (0,-0.08) -- (-0.20,-0.52);
+  \draw[thick] (0,-0.08) -- (0.20,-0.52);
+}}
+
+% ---- Frontière du système ----
+\node[draw=reportType, line width=1pt, rounded corners=6pt, minimum width=9.2cm, minimum height=13.0cm, fill=reportType!4] (sys) at (0,-2.35) {};
+\node[font=\bfseries\color{reportType}] at (0,3.9) {AIDEN};
+
+% ---- Cas d'utilisation (colonne centrale, une ligne, bien espacés) ----
+\node[uc] (u1) at (0, 3.2)  {S'authentifier};
+\node[uc] (u2) at (0, 1.6)  {Lancer un déploiement};
+\node[uc] (u3) at (0, 0.0)  {Suivre en temps réel};
+\node[uc] (u4) at (0,-1.6)  {Approuver ou rejeter};
+\node[uc] (u5) at (0,-3.2)  {Auditer la sécurité};
+\node[uc] (u6) at (0,-4.8)  {Consulter l'historique};
+\node[uc] (u7) at (0,-6.4)  {Gérer les secrets};
+\node[uc] (u8) at (0,-8.0)  {Configurer la plateforme};
+
+% ---- Acteurs humains (gauche) ----
+\node (viewer) at (-6.7, 2.6) {};   \pic at (-6.7,2.6) {actor};   \node[actorlbl, below=0.5cm of viewer] {Viewer};
+\node (dev)    at (-6.7, 0.2) {};    \pic at (-6.7,0.2) {actor};   \node[actorlbl, below=0.5cm of dev] {Développeur};
+\node (ops)    at (-6.7,-3.1) {};    \pic at (-6.7,-3.1) {actor};  \node[actorlbl, below=0.5cm of ops] {Ops};
+\node (admin)  at (-6.7,-6.7) {};    \pic at (-6.7,-6.7) {actor};  \node[actorlbl, below=0.5cm of admin] {Admin};
+
+% ---- Acteurs externes (droite) ----
+\node[ext] (gh)     at (6.6, 1.6)  {GitHub};
+\node[ext] (ollama) at (6.6, 0.0)  {Ollama\\(LLM locaux)};
+\node[ext] (k3s)    at (6.6,-1.6)  {Cluster K3s\\(Azure)};
+
+% ---- Associations acteurs humains ----
+\draw[assoc] (viewer) -- (u1);
+\draw[assoc] (viewer) -- (u3);
+\draw[assoc] (viewer) -- (u6);
+\draw[assoc] (dev)    -- (u2);
+\draw[assoc] (dev)    -- (u5);
+\draw[assoc] (ops)    -- (u4);
+\draw[assoc] (ops)    -- (u7);
+\draw[assoc] (admin)  -- (u8);
+
+% ---- Généralisation entre acteurs (hiérarchie cumulative) ----
+\draw[gen] (dev)   -- (viewer);
+\draw[gen] (ops)   -- (dev);
+\draw[gen] (admin) -- (ops);
+
+% ---- Associations systèmes externes ----
+\draw[assoc] (gh)     -- (u2);
+\draw[assoc] (ollama) -- (u2);
+\draw[assoc] (k3s)    -- (u4);
+\end{tikzpicture}%
+}
+\caption{Diagramme de cas d'utilisation de la plateforme AIDEN}
+\label{fig:usecase}
+\end{figure}
+
+Ce diagramme se lit de la façon suivante. À gauche, les quatre acteurs humains ; à droite, les trois systèmes externes ; au centre, dans le cadre intitulé « AIDEN », les fonctions que la plateforme met à disposition. Les flèches en pointillés qui relient les acteurs entre eux (du bas vers le haut) traduisent la hiérarchie cumulative : le Développeur hérite de tout ce que peut faire le Viewer, l'Ops de tout ce que peut faire le Développeur, et ainsi de suite. C'est pourquoi nous n'avons relié chaque acteur qu'à ses cas d'utilisation \emph{propres}, afin de ne pas surcharger le schéma. On distingue nettement les rôles : le Viewer consulte, le Développeur lance et audite, l'Ops approuve et gère les secrets, l'Admin configure. Enfin, les systèmes externes n'apparaissent qu'aux points où ils sont réellement sollicités : GitHub et Ollama lors du lancement d'un déploiement, le cluster K3s au moment de l'approbation qui débloque le déploiement effectif.
+
+Le~\autoref{tab:uc-detail} décrit ensuite en détail le cas d'utilisation central, celui qui condense l'essentiel de la valeur d'AIDEN : déployer une application à partir d'une simple phrase.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\bfseries}p{3.3cm}|p{10.7cm}|}
+\hline
+\rowcolor{tableRow1}
+\multicolumn{2}{|l|}{\textbf{CU-01 : Lancer un déploiement en langage naturel}} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\multicolumn{2}{|l|}{\textbf{CU-01 : Lancer un déploiement (suite)}} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Description du cas d'utilisation « Lancer un déploiement en langage naturel »}\label{tab:uc-detail}\\
+\endlastfoot
+Acteur principal & Développeur \\
+\hline
+Acteurs secondaires & GitHub, Ollama, Cluster K3s, Ops (approbation) \\
+\hline
+Préconditions & L'utilisateur est authentifié et possède au moins le rôle Développeur. \\
+\hline
+Déclencheur & L'utilisateur saisit un besoin, par exemple « déploie ce dépôt Flask en staging ». \\
+\hline
+Scénario nominal & 1. Le backend ouvre un flux \ac{SSE}. \newline 2. L'\textit{Intent Compiler} évalue la requête (risque, coût, conformité, urgence) et choisit une stratégie. \newline 3. L'orchestrateur (A0) analyse le dépôt et qualifie l'état des artefacts. \newline 4. L'agent Planner (A1) construit le \ac{DAG} des tâches. \newline 5. L'orchestrateur pilote l'exécution : l'agent d'infrastructure (A2) génère l'\ac{IaC}, l'agent CI/CD (A3) le pipeline. \newline 6. La chaîne se met en pause et sollicite l'approbation d'un Ops. \newline 7. Après le feu vert, l'agent de déploiement (A4) déploie sur K3s ; l'agent de supervision (A5) surveille ; l'agent de sécurité (A8) audite. \newline 8. L'exécution est enregistrée en mémoire épisodique. \\
+\hline
+Enchaînements alternatifs & \textbf{Rejet à l'étape 6 :} si l'Ops refuse au lieu d'approuver, la chaîne s'arrête proprement, sans rien déployer. \newline \textbf{Échec à l'étape 7 :} si un pod ne démarre pas, l'agent de debug (A6) lance une analyse 5-Why et propose un correctif. \\
+\hline
+Postconditions & L'application tourne sur le cluster, exposée via NodePort ; le rapport de sécurité et l'épisode sont disponibles. \\
+\hline
+\end{longtable}
+\endgroup
+
+Au-delà de ce cas central, le~\autoref{tab:uc-recap} récapitule l'ensemble des cas d'utilisation de la plateforme. Les deux autres cas les plus sensibles, l'approbation d'un déploiement et l'audit de sécurité, sont ensuite détaillés dans les tableaux~\ref{tab:uc-approbation} et~\ref{tab:uc-audit}.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{1.4cm}|p{6.6cm}|p{4.4cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Réf.} & \textbf{Cas d'utilisation} & \textbf{Acteur principal} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Réf.} & \textbf{Cas d'utilisation} & \textbf{Acteur principal} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Récapitulatif des cas d'utilisation}\label{tab:uc-recap}\\
+\endlastfoot
+CU-01 & Lancer un déploiement en langage naturel & Développeur \\
+\hline
+CU-02 & Approuver ou rejeter un déploiement (HITL) & Ops \\
+\hline
+CU-03 & Auditer la sécurité & Développeur \\
+\hline
+CU-04 & Suivre l'exécution en temps réel & Viewer \\
+\hline
+CU-05 & Consulter l'historique et les analytiques & Viewer \\
+\hline
+CU-06 & Gérer les secrets et les tokens & Ops \\
+\hline
+CU-07 & Configurer la plateforme & Admin \\
+\hline
+CU-08 & S'authentifier & Tous les rôles \\
+\hline
+\end{longtable}
+\endgroup
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\bfseries}p{3.3cm}|p{10.7cm}|}
+\hline
+\rowcolor{tableRow1}
+\multicolumn{2}{|l|}{\textbf{CU-02 : Approuver ou rejeter un déploiement (Human-in-the-loop)}} \\
+\hline
+\endfirsthead
+\hline
+\endfoot
+\hline
+\caption{Description du cas d'utilisation « Approuver ou rejeter un déploiement »}\label{tab:uc-approbation}\\
+\endlastfoot
+Acteur principal & Ops \\
+\hline
+Préconditions & Une exécution est en attente de validation ; l'utilisateur possède au moins le rôle Ops. \\
+\hline
+Déclencheur & La chaîne atteint une tâche critique (déploiement) marquée \textit{human-in-the-loop}. \\
+\hline
+Scénario nominal & 1. La plateforme suspend l'exécution et notifie l'Ops. \newline 2. L'Ops consulte le contexte (stratégie choisie, scores de risque). \newline 3. L'Ops approuve. \newline 4. La chaîne reprend et le déploiement s'exécute. \\
+\hline
+Scénario alternatif & Si l'Ops rejette, la chaîne s'arrête proprement et aucune ressource n'est modifiée sur le cluster. \\
+\hline
+Postconditions & Le déploiement est soit exécuté, soit annulé ; la décision est tracée. \\
+\hline
+\end{longtable}
+\endgroup
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\bfseries}p{3.3cm}|p{10.7cm}|}
+\hline
+\rowcolor{tableRow1}
+\multicolumn{2}{|l|}{\textbf{CU-03 : Auditer la sécurité}} \\
+\hline
+\endfirsthead
+\hline
+\endfoot
+\hline
+\caption{Description du cas d'utilisation « Auditer la sécurité »}\label{tab:uc-audit}\\
+\endlastfoot
+Acteur principal & Développeur \\
+\hline
+Acteurs secondaires & Outils Bandit, Checkov, Trivy, OPA, SonarQube \\
+\hline
+Préconditions & Un dépôt ou une image est disponible pour analyse. \\
+\hline
+Déclencheur & L'utilisateur demande un audit, ou l'audit est déclenché après un déploiement. \\
+\hline
+Scénario nominal & 1. L'agent de sécurité lance les cinq outils. \newline 2. Chaque outil produit ses constats. \newline 3. Les constats sont consolidés et classés par sévérité. \newline 4. Un score global est calculé et restitué. \\
+\hline
+Postconditions & Le rapport de sécurité est disponible dans la fenêtre dédiée, avec recommandations. \\
+\hline
+\end{longtable}
+\endgroup
+
+\section{Architecture et Conception}\label{sec:architecture-conception}
+
+Les besoins étant posés, nous pouvons décrire l'ossature technique d'AIDEN. Nous commençons par la vue d'ensemble, c'est-à-dire la manière dont les composants se répartissent le travail et se coordonnent, avant d'entrer dans le détail des briques les plus déterminantes.
+
+\subsection{Conception globale}\label{subsec:conception-globale}
+
+L'architecture globale d'AIDEN a déjà été esquissée au chapitre précédent sous la forme de couches empilées (voir~\autoref{fig:archi-aida}). Nous la reprenons ici sous un autre angle, celui qui fait sa singularité : la coordination d'agents autonomes par un graphe d'exécution.
+
+\subsubsection{Architecture multi-agents et DAG d'exécution}\label{subsubsec:multi-agents-dag}
+
+Le cœur d'AIDEN repose sur un principe simple : plutôt qu'un programme unique qui ferait tout, une équipe d'agents spécialisés qui se passent le relais. Chacun ne sait faire qu'une seule chose, mais la fait bien. Chaque agent porte un identifiant (de A0 à A8) et un rôle explicite ; dans la suite du rapport, nous les désignons par ce rôle, l'identifiant restant indiqué entre parenthèses pour référence. Le~\autoref{tab:agents} résume qui fait quoi.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{1.6cm}|p{3.6cm}|p{9.0cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Identifiant} & \textbf{Rôle} & \textbf{Responsabilité} \\
+\hline
+\endfirsthead
+\multicolumn{3}{c}{\tablename\ \thetable\ -- \textit{suite}}\\
+\hline
+\rowcolor{tableRow1}
+\textbf{Identifiant} & \textbf{Rôle} & \textbf{Responsabilité} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Rôle des agents d'AIDEN}\label{tab:agents}\\
+\endlastfoot
+A0 & Orchestrateur / Analyzer & Analyse le dépôt (EXIST / INCOMPLETE / INCORRECT / ABSENT) et coordonne les agents selon le DAG. \\
+\hline
+A1 & Planner & Traduit l'intention en un graphe de tâches ordonné, avec dépendances et points de validation. \\
+\hline
+A2 & Agent d'infrastructure & Génère le code Terraform (\ac{IaC}). \\
+\hline
+A3 & Agent CI/CD & Génère le workflow GitHub Actions. \\
+\hline
+A4 & Agent de déploiement & Construit l'image, applique les manifestes et déploie sur K3s. \\
+\hline
+A5 & Agent de supervision & Surveille la santé des pods et collecte les métriques. \\
+\hline
+A6 & Agent de debug & Diagnostique les défaillances par analyse 5-Why et propose un correctif. \\
+\hline
+A7 & Agent de feedback & Capitalise les résultats et alimente la mémoire épisodique. \\
+\hline
+A8 & Agent de sécurité & Audite via Bandit, Checkov, Trivy, OPA et SonarQube. \\
+\hline
+\end{longtable}
+\endgroup
+
+Reste à orchestrer tout ce monde. C'est le rôle du \ac{DAG}, un \textit{graphe orienté sans cycle} dont chaque nœud est une tâche et chaque arête une dépendance. L'agent Planner (A1) construit ce graphe à partir de l'intention, et l'orchestrateur (A0) l'exécute. Le~\autoref{fig:dag} en donne une représentation.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  task/.style={draw=reportType, rounded corners=3pt, fill=tableRow1!40, minimum width=2.0cm, minimum height=1.0cm, align=center},
+  gate/.style={draw=orange!80!black, line width=0.8pt, fill=orange!15, diamond, aspect=2, align=center, inner sep=1pt, font=\scriptsize\bfseries},
+  dep/.style={-{Stealth[length=3mm]}, line width=1pt, draw=reportType}
+]
+\node[task] (a0)  at (0,0)      {\textbf{A0}\\Orchestrateur};
+\node[task] (a1)  at (2.6,0)    {\textbf{A1}\\Planner};
+\node[task] (a2)  at (5.2,1.1)  {\textbf{A2}\\Infra.};
+\node[task] (a3)  at (5.2,-1.1) {\textbf{A3}\\CI/CD};
+\node[gate] (hitl) at (7.8,0)   {HITL\\approbation};
+\node[task] (a4)  at (10.4,0)   {\textbf{A4}\\Déploiement};
+\node[task] (a5)  at (13.0,1.4) {\textbf{A5}\\Supervision};
+\node[task] (a8)  at (13.0,0)   {\textbf{A8}\\Sécurité};
+\node[task] (a6)  at (13.0,-1.4){\textbf{A6}\\Debug};
+\node[task] (a7)  at (15.8,0)   {\textbf{A7}\\Feedback};
+
+\draw[dep] (a0) -- (a1);
+\draw[dep] (a1) -- (a2);
+\draw[dep] (a1) -- (a3);
+\draw[dep] (a2) -- (hitl);
+\draw[dep] (a3) -- (hitl);
+\draw[dep] (hitl) -- (a4);
+\draw[dep] (a4) -- (a5);
+\draw[dep] (a4) -- (a8);
+\draw[dep] (a5) -- (a6);
+\draw[dep] (a5) -- (a7);
+\draw[dep] (a8) -- (a7);
+\draw[dep] (a6) -- (a7);
+\end{tikzpicture}%
+}
+\caption{Graphe d'exécution (DAG) orchestré par l'orchestrateur A0}
+\label{fig:dag}
+\end{figure}
+
+Ce graphe se parcourt de gauche à droite et exprime l'ordre imposé par les dépendances. L'orchestrateur (A0) applique un \textit{tri topologique} : une tâche n'est lancée que lorsque toutes celles dont elle dépend sont terminées. Ainsi, l'agent d'infrastructure (A2) et l'agent CI/CD (A3) peuvent travailler en parallèle une fois le plan établi, mais l'agent de déploiement (A4) devra les attendre tous les deux. Point important, l'orchestrateur ne dialogue pas directement avec les agents : il publie les tâches prêtes sur un \textbf{bus de messages Redis Streams} (un modèle d'acteurs), les agents s'en saisissent, renvoient leurs résultats sur un autre canal, et l'orchestrateur débloque alors les tâches suivantes. Le losange orange matérialise la porte \textit{Human-in-the-loop} : lorsqu'une tâche de déploiement s'y présente, l'exécution est suspendue et attend l'approbation d'un Ops. Enfin, l'agent de debug (A6) n'intervient que si la supervision (A5) détecte une anomalie, et l'agent de feedback (A7) referme le cycle en consolidant tous les résultats en mémoire.
+
+\subsubsection{Flux de données et interactions entre composants}\label{subsubsec:flux-donnees}
+
+Le DAG dit \emph{dans quel ordre} les agents travaillent, mais pas \emph{comment} les données circulent entre l'utilisateur, le backend et les cibles. Pour le comprendre, rien ne vaut le déroulé d'un déploiement complet, retracé par le~\autoref{fig:sequence} sous forme de diagramme de séquence.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  msg/.style={-{Stealth[length=2.6mm]}, line width=0.8pt, draw=reportType},
+  ret/.style={-{Stealth[length=2.6mm]}, line width=0.7pt, draw=Gris1, dashed},
+  head/.style={draw=reportType, fill=tableRow1!50, rounded corners=3pt, minimum width=2.3cm, minimum height=0.8cm, align=center, font=\scriptsize\bfseries},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1.5pt}
+]
+\def\yt{-11.2}  % bottom of lifelines
+% participants
+\node[head] (U)  at (0,0)   {Utilisateur};
+\node[head] (F)  at (3.2,0) {Frontend\\React};
+\node[head] (B)  at (6.6,0) {Backend\\FastAPI};
+\node[head] (O)  at (10.2,0){Intent + A0/A1};
+\node[head] (AG) at (13.8,0){Agents\\A2--A8};
+\node[head] (C)  at (17.2,0){GitHub /\\K3s};
+% lifelines
+\foreach \n in {U,F,B,O,AG,C}{\draw[Gris1, dashed] (\n.south) -- ($(\n.south)+(0,\yt)$);}
+
+% messages
+\draw[msg] ($(U.south)+(0,-0.9)$)  -- node[lbl]{1. requête en langage naturel} ($(F.south)+(0,-0.9)$);
+\draw[msg] ($(F.south)+(0,-1.7)$)  -- node[lbl]{2. POST /chat/stream (ouvre le SSE)} ($(B.south)+(0,-1.7)$);
+\draw[msg] ($(B.south)+(0,-2.5)$)  -- node[lbl]{3. compile\_intent + analyse du dépôt} ($(O.south)+(0,-2.5)$);
+\draw[msg] ($(O.south)+(0,-3.3)$)  -- node[lbl]{4. publie les tâches (Redis Streams)} ($(AG.south)+(0,-3.3)$);
+\draw[msg] ($(AG.south)+(0,-4.1)$) -- node[lbl]{5. clone + génère IaC / CI-CD} ($(C.south)+(0,-4.1)$);
+\draw[ret] ($(AG.south)+(0,-4.9)$) -- node[lbl]{6. étapes remontées} ($(B.south)+(0,-4.9)$);
+\draw[ret] ($(B.south)+(0,-5.7)$)  -- node[lbl]{7. flux SSE} ($(F.south)+(0,-5.7)$);
+\draw[ret] ($(F.south)+(0,-6.5)$)  -- node[lbl]{8. affichage en temps réel} ($(U.south)+(0,-6.5)$);
+\draw[msg, draw=orange!80!black] ($(O.south)+(0,-7.3)$) -- node[lbl]{9. HITL : demande d'approbation} ($(U.south)+(0,-7.3)$);
+\draw[msg, draw=orange!80!black] ($(U.south)+(0,-8.1)$) -- node[lbl]{10. approbation (Ops)} ($(O.south)+(0,-8.1)$);
+\draw[msg] ($(AG.south)+(0,-8.9)$) -- node[lbl]{11. A4 déploie sur K3s} ($(C.south)+(0,-8.9)$);
+\draw[ret] ($(AG.south)+(0,-9.7)$) -- node[lbl]{12. A8 audite + A5 supervise} ($(B.south)+(0,-9.7)$);
+\draw[ret] ($(B.south)+(0,-10.5)$) -- node[lbl]{13. résultat + épisode mémorisé} ($(U.south)+(0,-10.5)$);
+\end{tikzpicture}%
+}
+\caption{Diagramme de séquence d'un déploiement de bout en bout}
+\label{fig:sequence}
+\end{figure}
+
+Le déroulé se lit de haut en bas. Tout part de l'utilisateur (message 1), qui formule sa demande dans le chat. Le frontend l'envoie au backend en ouvrant aussitôt un canal \ac{SSE} (message 2) : ce canal restera ouvert pendant toute l'exécution, c'est lui qui permet le suivi en direct. Le backend confie alors la requête à la couche de raisonnement (message 3), où l'\textit{Intent Compiler} choisit la stratégie et l'orchestrateur lance l'analyse et la planification. Les tâches prêtes sont publiées sur le bus Redis (message 4) ; les agents clonent le dépôt et génèrent les artefacts (message 5). Pendant ce temps, chaque étape franchie remonte vers l'utilisateur par le canal \ac{SSE} (messages 6 à 8), d'où l'impression de « voir » le déploiement se construire. Vient ensuite le moment clé, en orange : la chaîne s'interrompt et réclame une approbation humaine (messages 9 et 10). Ce n'est qu'après le feu vert de l'Ops que l'agent de déploiement pousse réellement l'application sur K3s (message 11), que l'agent de sécurité et l'agent de supervision entrent en action (message 12), et que le résultat, accompagné de l'épisode mémorisé, est renvoyé à l'utilisateur (message 13).
+
+\subsubsection{Cycle de vie d'un déploiement}\label{subsubsec:cycle-vie}
+
+Le diagramme de séquence montre les échanges ; il est utile de le compléter par une vue en \textit{états}, qui décrit les situations successives par lesquelles passe un déploiement. Le~\autoref{fig:etats} présente cette machine à états.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize, >=Stealth,
+  stt/.style={draw=reportType, fill=tableRow1!40, rounded corners=6pt, minimum width=2.4cm, minimum height=1.0cm, align=center},
+  ini/.style={circle, fill=reportType, minimum size=4.5mm, inner sep=0},
+  tr/.style={-{Stealth[length=2.6mm]}, draw=reportType, line width=0.9pt},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1.5pt}]
+% ligne principale
+\node[ini] (i) at (-2.3,0) {};
+\node[stt] (an) at (0,0)    {Analyse};
+\node[stt] (pl) at (3.5,0)  {Planification};
+\node[stt] (ap) at (7.2,0)  {Attente\\d'approbation};
+\node[stt] (dp) at (11.0,0) {Déploiement};
+\node[stt] (ok) at (14.6,0) {En service};
+% ligne du bas
+\node[stt] (rej) at (7.2,-3.2)  {Annulé};
+\node[stt] (rep) at (11.0,-3.2) {Réparation\\(5-Why)};
+% transitions principales
+\draw[tr] (i) -- (an);
+\draw[tr] (an) -- (pl);
+\draw[tr] (pl) -- (ap);
+\draw[tr] (ap) -- node[lbl,above]{approuvé} (dp);
+\draw[tr] (dp) -- node[lbl,above]{succès} (ok);
+% branches
+\draw[tr] (ap) -- node[lbl]{rejeté} (rej);
+\draw[tr] (dp.south) to[bend right=28] node[lbl,left]{échec} (rep.north);
+\draw[tr] (rep.east) to[bend right=28] node[lbl,right]{nouvel essai} (dp.east);
+\end{tikzpicture}%
+}
+\caption{Diagramme d'états du cycle de vie d'un déploiement}
+\label{fig:etats}
+\end{figure}
+
+Un déploiement démarre par l'\textit{analyse} du dépôt, se poursuit par la \textit{planification}, puis se met en pause dans l'état d'\textit{attente d'approbation}. C'est le point de bifurcation : si l'Ops rejette, le déploiement passe à l'état \textit{annulé} et rien n'est modifié ; s'il approuve, il entre en phase de \textit{déploiement}. De là, deux issues sont possibles : le succès, qui mène à l'état \textit{en service}, ou l'échec, qui déclenche une phase de \textit{réparation} suivie d'un nouvel essai. Cette représentation rend visible, en un coup d'œil, la place centrale de la validation humaine et de la boucle d'auto-réparation.
+
+\subsection{Conception détaillée}\label{subsec:conception-detaillee}
+
+Nous détaillons à présent les trois composants qui concentrent le plus de logique : le backend et son orchestration, le frontend et son canal temps réel, puis le trio de bases de données.
+
+\subsubsection{Organisation modulaire du code}\label{subsubsec:organisation-modulaire}
+
+La maintenabilité, exigée par le besoin non fonctionnel BNF-07, repose sur un découpage clair du code en modules à responsabilité unique. Le~\autoref{fig:composants} présente cette organisation et les dépendances entre modules.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.9\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize, node distance=0pt,
+  pkg/.style={draw=reportType, fill=tableRow1!40, rounded corners=2pt, minimum width=2.7cm, minimum height=0.95cm, align=center},
+  inf/.style={draw=Gris1, fill=Gris2, rounded corners=2pt, minimum width=2.7cm, minimum height=0.85cm, align=center},
+  dep/.style={-{Stealth[length=2.4mm]}, draw=reportType, line width=0.7pt}
+]
+% Couche 1 : point d'entrée
+\node[pkg, minimum width=6.8cm] (main) at (0,4) {\texttt{main.py} : API REST / SSE / Auth};
+% Couche 2 : modules de premier niveau
+\node[pkg] (sec)    at (-4.2,2.4) {\texttt{security/}};
+\node[pkg] (agents) at (0,2.4)    {\texttt{agents/} (A0 à A8)};
+\node[pkg] (auth)   at (4.2,2.4)  {\texttt{auth/}};
+% Couche 3 : modules transverses
+\node[pkg] (llm)   at (-5.4,0.5) {\texttt{llm\_factory}};
+\node[pkg] (rag)   at (-1.8,0.5) {\texttt{rag/}};
+\node[pkg] (mem)   at (1.8,0.5)  {\texttt{memory/}};
+\node[pkg] (tools) at (5.4,0.5)  {\texttt{tools/}};
+% Couche 4 : infrastructure
+\node[inf] (ollama) at (-5.4,-1.4) {Ollama};
+\node[inf] (chroma) at (-1.8,-1.4) {ChromaDB};
+\node[inf] (pg)     at (1.8,-1.4)  {PostgreSQL};
+\node[inf] (redis)  at (5.4,-1.4)  {Redis};
+\draw[dep] (main) -- (sec);
+\draw[dep] (main) -- (agents);
+\draw[dep] (main) -- (auth);
+\draw[dep] (agents) -- (llm);
+\draw[dep] (agents) -- (rag);
+\draw[dep] (agents) -- (mem);
+\draw[dep] (agents) -- (tools);
+\draw[dep] (llm) -- (ollama);
+\draw[dep] (rag) -- (chroma);
+\draw[dep] (mem) -- (pg);
+\draw[dep] (mem) -- (redis);
+\end{tikzpicture}%
+}
+\caption{Diagramme de composants : organisation modulaire du backend}
+\label{fig:composants}
+\end{figure}
+
+Ce diagramme se lit de haut en bas, dans le sens des dépendances. Au sommet, le module \texttt{main.py} constitue le point d'entrée : il expose l'\ac{API} \ac{REST}, gère le flux \ac{SSE} et applique l'authentification. Il s'appuie sur trois modules de premier niveau : \texttt{agents/}, qui regroupe les neuf agents, \texttt{security/}, qui héberge l'\textit{Intent Compiler} et la logique de sécurité, et \texttt{auth/}, dédié à l'authentification. Les agents, à leur tour, s'appuient sur des modules transverses : \texttt{llm\_factory} pour l'accès aux modèles, \texttt{rag/} pour la recherche documentaire, \texttt{memory/} pour la mémoire, et \texttt{tools/} pour les intégrations externes. Tout en bas, la couche d'infrastructure (Ollama, ChromaDB, PostgreSQL, Redis) fournit les services concrets. Ce découpage garantit qu'une évolution reste circonscrite à son module, sans effet de bord sur le reste du système.
+
+\subsubsection{Backend FastAPI et orchestration}\label{subsubsec:backend-fastapi}
+
+Le backend est bâti sur FastAPI, un framework Python asynchrone. Ce choix n'est pas cosmétique. Une chaîne DevOps enchaîne des opérations \emph{longues} : cloner un dépôt, construire une image Docker, lancer \texttt{kubectl}. Si ces appels bloquaient la boucle d'événements, un seul déploiement gèlerait toute la plateforme. AIDEN contourne l'écueil en déportant chaque commande système dans un \textit{thread pool} (via \texttt{run\_in\_executor}), ce qui laisse le serveur libre de répondre aux autres requêtes pendant qu'un build de dix minutes se poursuit en arrière-plan.
+
+Le backend expose une \ac{API} \ac{REST} organisée par domaines fonctionnels. Le~\autoref{tab:endpoints} en présente les principaux points d'entrée ; chacun est protégé selon le rôle de l'appelant.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\footnotesize}p{5.6cm}|>{\centering\arraybackslash}p{1.6cm}|p{6.4cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Endpoint} & \textbf{Méthode} & \textbf{Fonction} \\
+\hline
+\endfirsthead
+\multicolumn{3}{c}{\tablename\ \thetable\ -- \textit{suite}}\\
+\hline
+\rowcolor{tableRow1}
+\textbf{Endpoint} & \textbf{Méthode} & \textbf{Fonction} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Principaux points d'entrée de l'API REST}\label{tab:endpoints}\\
+\endlastfoot
+\texttt{/api/v1/auth/login} & POST & Authentifier et délivrer un jeton \ac{JWT}. \\
+\hline
+\texttt{/api/v1/chat/stream} & POST & Lancer une exécution et streamer les étapes en \ac{SSE}. \\
+\hline
+\texttt{/api/v1/approve} & POST & Approuver ou rejeter une action en attente (HITL). \\
+\hline
+\texttt{/api/v1/k8s/status} & GET & Renvoyer l'état du cluster et des pods. \\
+\hline
+\texttt{/api/v1/monitoring/metrics} & GET & Exposer les métriques de supervision. \\
+\hline
+\texttt{/api/v1/debug/confirm-fix} & POST & Valider le correctif proposé par l'agent de debug (A6). \\
+\hline
+\texttt{/api/v1/memory/episodes} & GET & Consulter la mémoire épisodique. \\
+\hline
+\texttt{/api/v1/vault/github-token} & POST & Enregistrer un token GitHub dans Vault. \\
+\hline
+\end{longtable}
+\endgroup
+
+\subsubsection{Frontend React et communication SSE}\label{subsubsec:frontend-sse}
+
+Côté client, AIDEN est une \ac{SPA} développée en React et TypeScript, servie par Vite. Le typage strict de TypeScript n'est pas un luxe ici : il fait correspondre, dès la compilation, les structures échangées avec le backend, ce qui élimine toute une classe de bugs d'intégration. L'interface s'articule autour de plusieurs sections ; ses quatre écrans principaux, en miroir des besoins identifiés plus haut, sont :
+
+\begin{itemize}
+    \item le \textbf{chat conversationnel}, porte d'entrée où l'utilisateur formule sa demande et voit s'afficher, ligne à ligne, le déroulé de l'exécution ;
+    \item le \textbf{dashboard de déploiement}, qui donne à voir l'état du cluster et l'avancement en temps réel ;
+    \item la \textbf{fenêtre de sécurité}, qui consolide le score d'audit, les vulnérabilités par sévérité et les recommandations ;
+    \item la page \textbf{historique \& analytiques}, qui restitue les déploiements passés et quelques indicateurs agrégés.
+\end{itemize}
+
+Le fil rouge de cette interface, c'est le temps réel. Plutôt que d'interroger le serveur en boucle, le frontend ouvre une connexion \ac{SSE} : le backend garde le canal ouvert et y \emph{pousse} chaque étape dès qu'elle survient. Le navigateur reçoit ainsi un flux continu d'événements (« clone terminé », « image construite », « en attente d'approbation »\dots) qu'il affiche au fil de l'eau. Nous avons préféré le \ac{SSE} aux WebSockets pour une raison de simplicité : la communication est ici unidirectionnelle, du serveur vers le client, et le \ac{SSE} s'appuie sur du \ac{HTTP} standard, sans protocole supplémentaire à gérer.
+
+\subsubsection{Bases de données PostgreSQL, Redis, ChromaDB}\label{subsubsec:bases-donnees}
+
+AIDEN ne s'appuie pas sur une base unique mais sur trois systèmes de stockage complémentaires, chacun taillé pour un usage précis. Les confondre serait une erreur de conception : une base relationnelle ne remplace pas un moteur vectoriel, et un cache en mémoire ne remplace pas un journal durable. Le~\autoref{tab:bdd} clarifie ce partage des rôles.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{2.4cm}|p{4.0cm}|p{7.4cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Système} & \textbf{Type} & \textbf{Usage dans AIDEN} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Système} & \textbf{Type} & \textbf{Usage dans AIDEN} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Rôle des trois systèmes de stockage}\label{tab:bdd}\\
+\endlastfoot
+PostgreSQL & Relationnel & Mémoire épisodique : chaque exécution est archivée durablement, avec son « ADN de code » (empreinte SHA-256) qui permet de reconnaître un dépôt déjà traité. \\
+\hline
+Redis & Clé-valeur en mémoire & Double rôle : bus de messages (\textit{Redis Streams}) entre l'orchestrateur et les agents, et cache / point de reprise du plan d'exécution. \\
+\hline
+ChromaDB & Vectoriel & Base de connaissances \ac{RAG} : les documents DevOps y sont indexés sous forme d'\textit{embeddings}, interrogés par recherche sémantique pour ancrer les artefacts générés. \\
+\hline
+\end{longtable}
+\endgroup
+
+Ce découpage illustre une idée qui traverse toute la conception d'AIDEN : à chaque problème, l'outil le mieux adapté. PostgreSQL pour ce qui doit durer et se requêter finement, Redis pour ce qui doit aller vite et circuler entre agents, ChromaDB pour ce qui relève du sens plutôt que de la clé exacte.
+
+\subsubsection{Vue de déploiement (architecture physique)}\label{subsubsec:vue-deploiement}
+
+Pour clore la conception, il est utile de regarder où les composants s'exécutent réellement. Le~\autoref{fig:deploiement} en présente la vue physique : d'un côté le poste de développement, qui héberge le backend, le frontend et l'ensemble des services locaux (dont les modèles, ce qui matérialise l'exigence de confidentialité) ; de l'autre, la machine virtuelle Azure qui fait tourner le cluster K3s, cible des déploiements ; enfin GitHub, seul service véritablement externe.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.96\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  svc/.style={draw=reportType, fill=white, rounded corners=2pt, minimum width=2.2cm, minimum height=0.75cm, align=center},
+  devbox/.style={draw=reportType, line width=0.8pt, rounded corners=4pt, inner sep=0.35cm},
+  link/.style={-{Stealth[length=2.6mm]}, draw=reportType, line width=1pt}
+]
+\node[svc] (be) at (0,1.2)   {Backend\\FastAPI};
+\node[svc] (ol) at (3.0,1.2)  {Ollama\\(LLMs)};
+\node[svc] (rd) at (6.0,1.2)  {Redis};
+\node[svc] (fe) at (0,-0.5)   {Frontend\\(Vite)};
+\node[svc] (pg) at (3.0,-0.5)  {PostgreSQL};
+\node[svc] (ch) at (6.0,-0.5)  {ChromaDB};
+\begin{scope}[on background layer]
+\node[devbox, fill=tableRow1!25, fit=(be)(ol)(rd)(fe)(pg)(ch), label={[font=\bfseries\color{reportType}]above:\guillemotleft\,device\,\guillemotright\ Poste de développement}] (poste) {};
+\end{scope}
+\node[svc, minimum width=2.9cm] (app) at (13.6,1.2)  {Pods application};
+\node[svc, minimum width=2.9cm] (pgk) at (13.6,-0.5)  {Pod PostgreSQL};
+\begin{scope}[on background layer]
+\node[devbox, fill=Gris2, fit=(app)(pgk), label={[font=\bfseries\color{reportType}]above:\guillemotleft\,device\,\guillemotright\ VM Azure : K3s}] (k3s) {};
+\end{scope}
+\node[svc, fill=Gris2, minimum width=2.2cm] (gh) at (3.0,-3.3) {GitHub};
+\draw[link] (poste) -- node[font=\scriptsize, fill=white, inner sep=2pt]{kubectl / API 6443} (k3s);
+\draw[link] (fe.south) |- node[pos=0.72,below,font=\scriptsize]{git clone} (gh.west);
+\end{tikzpicture}%
+}
+\caption{Diagramme de déploiement : architecture physique de la plateforme}
+\label{fig:deploiement}
+\end{figure}
+
+Ce schéma confirme un choix structurant : à l'exception du dépôt GitHub, tout s'exécute sur des ressources maîtrisées. Les modèles de langage, la base vectorielle et les données sensibles ne quittent jamais le poste de développement. Seuls deux flux sortent : le clonage des dépôts GitHub et le pilotage du cluster K3s d'Azure via l'API Kubernetes, les applications déployées étant exposées via des services NodePort.
+
+\section{Conclusion}\label{sec:ch2-conclusion}
+
+Ce chapitre a fait le lien entre le besoin et la solution. Partis des utilisateurs et de leurs attentes (quatre rôles, quinze besoins fonctionnels, exigences de qualité), nous les avons formalisés en cas d'utilisation. Puis nous avons montré comment AIDEN y répond : une architecture multi-agents coordonnée par un \ac{DAG} exécuté via un bus Redis, un backend asynchrone diffusant en \ac{SSE}, une interface React à quatre écrans et trois bases de données aux rôles distincts.
+
+Une constante se dégage : chaque décision de conception découle d'un besoin explicite, jamais l'inverse. Le langage naturel appelle un compilateur d'intention ; la confidentialité impose les \ac{LLM} locaux ; les dépendances entre tâches justifient le \ac{DAG} ; la réactivité commande le \ac{SSE}. Le chapitre suivant quitte le plan pour le terrain : il en détaille la réalisation, les technologies et les résultats.

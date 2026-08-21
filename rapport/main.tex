@@ -1,0 +1,147 @@
+% Définition de la classe de document utilisée pour le rapport de PFE
+\documentclass[12pt, oneside, a4paper]{pfe-report}
+
+% Définition du chemin des images
+\graphicspath{{images/}}
+
+% Inclusion des packages nécessaires
+\usepackage[french]{babel}  % Support de la langue française
+\usepackage{hyphenat}       % Gestion des césures
+\usepackage{hyperref}       % Gestion des liens hypertexte
+\usepackage{utfsym}         % Symboles Unicode
+\usepackage{tabularx}       % Tableaux avancés
+\usepackage{amsmath}        % Formules mathématiques avancées
+\usepackage{pdfpages}       % Inclusion de fichiers PDF
+\usepackage{longtable}      % Tableaux sur plusieurs pages
+\usepackage{caption}        % Gestion des légendes
+\usepackage{ragged2e}       % Alignement du texte justifié
+\usepackage{helvet}         % Police sans-serif (Helvetica) pour la page de garde ESPRIT
+\justifying                % Justification du texte dans tout le document
+\definecolor{espritRed}{HTML}{C00000}  % Rouge officiel ESPRIT (page de garde)
+\usetikzlibrary{positioning, fit, backgrounds, arrows.meta, calc, shapes.geometric}  % Librairies TikZ pour les schémas d'architecture
+\include{Commands}          % Inclusion d'un fichier contenant des commandes personnalisées
+
+% Configuration des métadonnées du PDF généré
+\hypersetup{
+  pdftitle={\reportTitle~-~\reportSubject},  % Titre du document
+  pdfauthor={\reportAuthor},                % Auteur du document
+  pdfsubject={\reportSubject},              % Sujet du rapport
+  pdfkeywords={report} {internship} {pfe}  
+}
+
+% Activation des mini-tables des matières pour chaque chapitre
+\dominitoc
+
+% Début du document
+\begin{document}
+
+    %% ======================================================================
+    %%  COUVERTURE OFFICIELLE ESPRIT (modèle fourni par la faculté)
+    %%  --------------------------------------------------------------------
+    %%  Page de garde de DÉBUT : fond graphique officiel ESPRIT (extrait du
+    %%  fichier fourni) + informations du projet superposées. Voir
+    %%  chapitre/00-PageDeGarde.tex.
+    %% ======================================================================
+    \input{chapitre/00-PageDeGarde}
+
+    %% Page blanche intercalaire (consigne ESPRIT : une page vierge juste
+    %% après la page de garde, avant le formulaire de dépôt). Le \null force
+    %% la page à être matérialisée ; \thispagestyle{empty} retire en-tête,
+    %% pied de page et numéro.
+    \clearpage
+    \thispagestyle{empty}
+    \null
+    \clearpage
+
+    %% Formulaire de dépôt : à faire SIGNER + CACHETER par les encadrants,
+    %% puis SCANNER (consigne ESPRIT : « inséré après la page de garde »).
+    %% Déposer le scan sous  couverture/formulaire_depot_signe.pdf.
+    %% Le modèle vierge du formulaire est la page 1 de couverture/modele_esprit.pdf.
+    \IfFileExists{couverture/formulaire_depot_signe.pdf}
+      {\includepdf[pages=-]{couverture/formulaire_depot_signe.pdf}}
+      {}
+
+    % Interligne 1.15 (conforme au guide ESPRIT)
+    \setstretch{1.3}
+    
+    % Numérotation des pages en chiffres romains pour les préliminaires
+    \pagenumbering{roman}
+
+    % Inclusion des sections préliminaires (pages liminaires)
+    \input{chapitre/01-Dedication}  % Page de dédicace
+    % Page de remerciements retirée (la dédicace en tient lieu)
+
+    % Résumé / Abstract — placé en tête, juste après la dédicace et avant la
+    % table des matières (déplacé depuis la fin du document).
+    \input{chapitre/12-Resume}
+
+    % Configuration de la table des matières
+    \addtocontents{toc}{\protect\thispagestyle{MyStyle}}  % Application du style personnalisé
+    \renewcommand*\contentsname{TABLE DES MATIÈRES}  % Changement du titre de la table des matières
+    \begin{spacing}{1}
+    \tableofcontents  % Génération de la table des matières
+    \end{spacing}
+
+    % Configuration de la liste des figures
+    \addtocontents{lof}{\protect\thispagestyle{MyStyle}}
+    \renewcommand{\listfigurename}{LISTE DES FIGURES}  % Changement du titre de la liste des figures
+    \begin{spacing}{1}
+    \listoffigures  % Génération de la liste des figures
+    \end{spacing}
+    \addcontentsline{toc}{chapter}{\listfigurename}  % Ajout de la liste des figures dans la table des matières
+    \adjustmtc  % Ajustement des mini-tables des matières
+
+    % Configuration de la liste des tableaux
+    \addtocontents{lof}{\protect\thispagestyle{MyStyle}}
+    \renewcommand{\listtablename}{LISTE DES TABLEAUX}  % Changement du titre de la liste des tableaux
+    \begin{spacing}{1}
+    \listoftables  % Génération de la liste des tableaux
+    \end{spacing}
+    \addcontentsline{toc}{chapter}{\listtablename}  % Ajout de la liste des tableaux dans la table des matières
+    \adjustmtc  % Ajustement des mini-tables des matières
+
+    % Inclusion des autres sections du rapport
+    \input{chapitre/03-ListeDesAbr}  % Liste des abréviations
+    \input{chapitre/04-IntroductionGeneral}  % Introduction générale
+
+    % Passage à la numérotation arabe pour le corps du document
+    \pagenumbering{arabic}
+
+    % Interligne 1.15 (conforme au guide ESPRIT)
+    \setstretch{1.3}
+
+    % Inclusion des chapitres du rapport
+    \input{chapitre/05-Chapitre1}
+    \input{chapitre/06-Chapitre2}
+    \input{chapitre/07-Chapitre3}
+    \input{chapitre/08-Chapitre4}
+    
+    % Conclusion du rapport
+    \input{chapitre/11-ConclusionGenerale}  
+    
+    % Bibliographie
+    \input{chapitre/09-Bibliographie}  
+
+    % Annexes
+    \input{chapitre/10-Annexes}
+
+    %% Page blanche finale : une page vierge juste avant la 4e de couverture.
+    \clearpage
+    \thispagestyle{empty}
+    \null
+    \clearpage
+
+    %% ======================================================================
+    %%  Page de garde de FIN : 4e de couverture décorative ESPRIT
+    %%  (page 2 du modèle fourni, reprise à l'identique, rien à modifier).
+    %%  Placée en plein page via TikZ pour éviter la page blanche parasite
+    %%  que \includepdf laisse en dernière page du document.
+    %% ======================================================================
+    \clearpage
+    \thispagestyle{empty}
+    \begin{tikzpicture}[remember picture, overlay]
+      \node[anchor=center, inner sep=0pt] at (current page.center)
+        {\includegraphics[width=\paperwidth, height=\paperheight]{couverture/esprit_fond_fin.png}};
+    \end{tikzpicture}%
+
+\end{document}

@@ -1,0 +1,799 @@
+\chapter{Implémentation d'AIDEN}\label{chap:implementation}
+\begin{spacing}{1.1} % interligne resserré : le sommaire (le plus long) tient sur une seule page
+\minitoc % Affiche la minitoc du chapitre
+\thispagestyle{MyStyle}
+\end{spacing}
+\clearpage
+
+\section{Introduction}\label{sec:ch3-intro}
+
+Les deux chapitres précédents ont posé le \emph{pourquoi} et le \emph{quoi}, puis dessiné le \emph{comment} sur le papier. Ce troisième chapitre passe à l'acte : il décrit comment AIDEN a réellement été construite, brique par brique, et comment les choix de conception se traduisent en code qui tourne.
+
+Nous suivons un fil logique, du socle vers la surface. Nous commençons par l'environnement de travail, puis par ce qui constitue le moteur de la plateforme : les modèles de langage exécutés en local et le pipeline \ac{RAG} qui les empêche d'inventer. Nous détaillons ensuite l'implémentation des neuf agents, puis celle du backend (API, temps réel, mémoire). Vient la sécurité, pensée selon le principe Zero Trust, avant le déploiement effectif sur le cluster K3s d'Azure. Nous terminons par les interfaces destinées à l'utilisateur et par la démarche de tests et d'évaluation qui valide l'ensemble. À chaque étape, nous expliquons non seulement \emph{ce que} nous avons fait, mais surtout \emph{pourquoi}.
+
+\section{Environnement de Développement}\label{sec:environnement}
+
+Avant de parler de code, il faut planter le décor technique. AIDEN n'est pas un simple script : c'est un assemblage de services (base de données, cache, moteur vectoriel, serveur de modèles, cluster Kubernetes) qui doivent cohabiter. Cette section décrit le matériel utilisé, puis la pile logicielle retenue.
+
+\subsection{Environnement matériel}\label{subsec:env-materiel}
+
+Deux environnements matériels distincts ont servi au projet, résumés dans le~\autoref{tab:materiel}. Le premier est le poste de développement, sur lequel tournent le backend, le frontend et surtout les modèles de langage locaux. Ce dernier point est exigeant : faire tourner plusieurs \ac{LLM} en parallèle (dont un modèle de 14 milliards de paramètres) réclame une quantité de mémoire vive confortable. Le second est une machine virtuelle hébergée sur \textbf{Microsoft Azure}, la plateforme cloud de Microsoft, qui accueille le cluster K3s, cible réelle des déploiements. Recourir à un fournisseur cloud pour l'étape de \textit{staging} permet de valider la solution dans des conditions proches de la production, sur une infrastructure distante plutôt que sur un cluster local.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{3.6cm}|p{5.4cm}|p{5.0cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Caractéristique} & \textbf{Poste de développement} & \textbf{Nœud K3s (Azure)} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Caractéristique} & \textbf{Poste de développement} & \textbf{Nœud K3s (Azure)} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Environnement matériel du projet}\label{tab:materiel}\\
+\endlastfoot
+Rôle & Développement, exécution des LLM et des services & Cible de déploiement (staging) \\
+\hline
+Système & Windows 11 & Ubuntu Server (Azure, VM Standard B2als v2) \\
+\hline
+Processeur & Intel Core i7-13620H (10 cœurs, 16 threads) & 2 vCPU \\
+\hline
+Carte graphique & NVIDIA GeForce RTX 4060 Laptop (8 Go de VRAM) & Sans objet (pas de LLM sur le cluster) \\
+\hline
+Mémoire vive & 16 Go & 4 Go \\
+\hline
+Adresse & Poste local & IP publique \texttt{172.160.248.111} \\
+\hline
+\end{longtable}
+\endgroup
+
+\subsection{Environnement logiciel}\label{subsec:env-logiciel}
+
+La pile logicielle a été choisie avec un principe directeur : privilégier l'open source et les technologies maîtrisables en local, cohérentes avec l'exigence de confidentialité. Le backend est écrit en Python autour de FastAPI et de l'écosystème LangChain ; le frontend en TypeScript autour de React et Vite ; l'infrastructure repose sur Docker et Kubernetes. Le~\autoref{tab:logiciel} recense les principales technologies et leurs versions.
+
+\begingroup
+\renewcommand{\arraystretch}{1.15}
+\begin{longtable}{|>{\centering\arraybackslash}p{2.6cm}|p{4.6cm}|>{\centering\arraybackslash}p{2.2cm}|p{3.2cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Couche} & \textbf{Technologie} & \textbf{Version} & \textbf{Rôle} \\
+\hline
+\endfirsthead
+\multicolumn{4}{c}{\tablename\ \thetable\ -- \textit{suite}}\\
+\hline
+\rowcolor{tableRow1}
+\textbf{Couche} & \textbf{Technologie} & \textbf{Version} & \textbf{Rôle} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Environnement logiciel et versions}\label{tab:logiciel}\\
+\endlastfoot
+Backend & FastAPI~\cite{fastapi} & 0.115 & Serveur API asynchrone \\
+\hline
+Backend & LangChain / LangGraph & 0.3 / 0.2 & Orchestration des LLM \\
+\hline
+Backend & langchain-ollama & 0.2 & Connexion aux modèles locaux \\
+\hline
+Backend & SQLAlchemy + asyncpg & 2.0 / 0.29 & Accès PostgreSQL asynchrone \\
+\hline
+Backend & chromadb~\cite{chromadb} & 0.5 & Base vectorielle (RAG) \\
+\hline
+Backend & sentence-transformers~\cite{sbert} & $\geq$ 2.7 & Embeddings et reranker \\
+\hline
+Backend & rank-bm25 & $\geq$ 0.2 & Recherche lexicale BM25 \\
+\hline
+Backend & python-jose / hvac & 3.3 / 2.0 & JWT et client Vault \\
+\hline
+Backend & bandit, deepeval & 1.7 / $\geq$ 2.9 & Audit de code et évaluation LLM \\
+\hline
+Frontend & React~\cite{react} & 18.3 & Bibliothèque d'interface \\
+\hline
+Frontend & TypeScript & 5.5 & Typage statique \\
+\hline
+Frontend & Vite & 5.3 & Bundler et serveur de dev \\
+\hline
+Frontend & TailwindCSS + Radix UI & 3.4 & Style et composants accessibles \\
+\hline
+Frontend & recharts~\cite{recharts} & 2.12 & Graphiques (analytiques) \\
+\hline
+Frontend & fetch-event-source & 2.0 & Réception du flux \ac{SSE} \\
+\hline
+Infra. & Docker, K3s, Terraform~\cite{terraform} & --- & Conteneurs, cluster, \ac{IaC} \\
+\hline
+Infra. & Ollama & --- & Exécution locale des LLM \\
+\hline
+Infra. & Microsoft Azure & --- & Hébergement cloud de la VM du cluster K3s (staging) \\
+\hline
+Infra. & HashiCorp Vault & --- & Gestion centralisée des secrets (approche Zero Trust) \\
+\hline
+\end{longtable}
+\endgroup
+
+Au-delà des bibliothèques, le travail quotidien s'est appuyé sur un ensemble d'outils désormais standards. Le code est versionné avec Git, ce qui permet de suivre chaque évolution et de revenir en arrière sans crainte. La conteneurisation avec Docker garantit que les services se comportent de la même façon sur le poste de développement et sur le cluster, ce qui élimine la classique excuse du « ça marche chez moi ». Enfin, la journalisation structurée facilite grandement le diagnostic lorsqu'un comportement inattendu survient.
+
+Cet environnement outillé n'est pas un détail : sur un projet qui fait cohabiter un serveur applicatif, plusieurs bases de données, un moteur de modèles et un cluster, la reproductibilité et la traçabilité sont des conditions de survie. Elles conditionnent la capacité à isoler un problème puis à le corriger rapidement, ce qui rejoint directement les exigences de maintenabilité et d'observabilité fixées lors de la conception.
+
+\section{Modèles de Langage Locaux et LLM Factory}\label{sec:llm-factory}
+
+Le cerveau d'AIDEN, ce sont ses modèles de langage. Comme nous l'avons justifié au premier chapitre, ils s'exécutent \textbf{en local}, via Ollama, pour que le code des utilisateurs ne quitte jamais l'infrastructure. Mais un choix plus fin se cache derrière cette décision : plutôt qu'un modèle unique pour tout faire, AIDEN en utilise plusieurs, chacun affecté à la tâche pour laquelle il excelle.
+
+\subsection{Critères de sélection des modèles}\label{subsec:llm-criteres}
+
+Le choix des modèles ne s'est pas fait au hasard : il découle de contraintes précises, propres à un déploiement local et à un usage multi-agents. Cinq critères l'ont guidé.
+
+\begin{itemize}
+    \item \textbf{Exécution locale et poids ouverts.} Puisque le code des utilisateurs ne doit jamais quitter l'infrastructure, seuls des modèles à poids ouverts, exécutables hors ligne via Ollama~\cite{ollama}, pouvaient convenir. Les modèles propriétaires accessibles uniquement par une API distante étaient écartés d'emblée.
+    \item \textbf{Budget mémoire.} Chaque modèle chargé occupe la mémoire vive. Faire cohabiter plusieurs modèles sur un même poste impose de surveiller leur empreinte : un modèle de quatre milliards de paramètres quantifié tient dans environ 3 à 4~Go, là où un modèle de quatorze milliards en réclame près de neuf.
+    \item \textbf{Latence adaptée à la tâche.} Un agent de supervision qui tourne en continu ne peut pas s'offrir un modèle lent, alors qu'un agent de debug, sollicité ponctuellement, peut prendre le temps de raisonner. Le temps de réponse devient donc un critère de conception à part entière.
+    \item \textbf{Support du français.} L'interface et une partie des requêtes étant en français, le modèle chargé du dialogue et de la planification devait être solidement multilingue.
+    \item \textbf{Spécialisation.} Générer du code Terraform, remonter une cause racine ou surveiller des pods sont des tâches de natures différentes. Plutôt qu'un modèle généraliste moyen partout, nous avons préféré des modèles spécialisés, chacun performant sur son terrain.
+\end{itemize}
+
+\subsection{Panorama et repères de performance des modèles}\label{subsec:llm-benchmark}
+
+Quatre modèles à poids ouverts, issus d'acteurs majeurs du domaine, ont été retenus. \textbf{Qwen3-8B}, développé par l'équipe Qwen d'Alibaba~\cite{qwen3}, est un modèle généraliste réputé pour son raisonnement multilingue et son suivi d'instructions. \textbf{Qwen2.5-Coder-7B}~\cite{qwen25coder} en est la déclinaison spécialisée dans le code, entraînée sur un très large corpus de programmes. \textbf{DeepSeek-R1}~\cite{deepseekr1}, dans sa variante distillée à quatorze milliards de paramètres, est un modèle de raisonnement : entraîné par apprentissage par renforcement, il expose une chaîne de pensée explicite avant de répondre. Enfin, \textbf{Gemma 3-4B}, de Google DeepMind~\cite{gemma3}, est un modèle léger taillé pour des tâches continues et peu gourmandes. Le~\autoref{tab:llm-specs} récapitule leurs caractéristiques.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash\footnotesize}p{3.0cm}|>{\centering\arraybackslash}p{2.7cm}|>{\centering\arraybackslash}p{1.9cm}|>{\centering\arraybackslash}p{2.6cm}|>{\centering\arraybackslash}p{2.0cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Modèle (Ollama)} & \textbf{Éditeur} & \textbf{Paramètres} & \textbf{Empreinte mémoire} & \textbf{Licence} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Modèle (Ollama)} & \textbf{Éditeur} & \textbf{Paramètres} & \textbf{Empreinte mémoire} & \textbf{Licence} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Caractéristiques des modèles de langage retenus}\label{tab:llm-specs}\\
+\endlastfoot
+\texttt{qwen3:8b} & Alibaba (Qwen) & 8~Md & $\approx$ 5~Go & Apache 2.0 \\
+\hline
+\texttt{qwen2.5-coder:7b} & Alibaba (Qwen) & 7~Md & $\approx$ 4,7~Go & Apache 2.0 \\
+\hline
+\texttt{deepseek-r1:14b} & DeepSeek & 14~Md (distillé) & $\approx$ 9~Go & MIT \\
+\hline
+\texttt{gemma3:4b} & Google DeepMind & 4~Md & $\approx$ 3,3~Go & Gemma \\
+\hline
+\end{longtable}
+\endgroup
+
+Pour situer ces modèles, nous nous appuyons sur des repères publics reconnus plutôt que sur une impression subjective. HumanEval~\cite{humaneval} mesure la capacité à générer du code correct (la proportion de problèmes résolus, ou \textit{pass@1}) ; MMLU~\cite{mmlu} évalue les connaissances générales sur cinquante-sept disciplines ; GSM8K~\cite{gsm8k} teste le raisonnement mathématique pas à pas. Le~\autoref{tab:llm-bench} place chaque modèle sur le repère le plus pertinent pour la tâche qui lui est confiée dans AIDEN\footnote{Les valeurs indiquées sont des ordres de grandeur issus des rapports techniques officiels des modèles ; elles peuvent varier selon la version exacte et le protocole d'évaluation, et gagnent à être revérifiées à la source avant citation définitive.}.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash\footnotesize}p{2.7cm}|p{3.4cm}|p{2.9cm}|>{\centering\arraybackslash}p{2.1cm}|>{\centering\arraybackslash}p{1.3cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Modèle} & \textbf{Tâche dans AIDEN} & \textbf{Repère public} & \textbf{Résultat indicatif} & \textbf{Source} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Modèle} & \textbf{Tâche dans AIDEN} & \textbf{Repère public} & \textbf{Résultat indicatif} & \textbf{Source} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Positionnement des modèles sur les repères publics pertinents}\label{tab:llm-bench}\\
+\endlastfoot
+\texttt{qwen2.5-coder:7b} & Génération de code (A2, A3, A4) & HumanEval~\cite{humaneval} & $\approx$ 88~\% (pass@1) & \cite{qwen25coder} \\
+\hline
+\texttt{deepseek-r1:14b} & Raisonnement, analyse de causes (A6, A8) & MATH-500 (raisonnement) & $\approx$ 94~\% & \cite{deepseekr1} \\
+\hline
+\texttt{qwen3:8b} & Dialogue, planification, garde (A1, Intent) & MMLU~\cite{mmlu}, multilingue & Élevé pour sa taille & \cite{qwen3} \\
+\hline
+\texttt{gemma3:4b} & Tâches légères continues (A5, A7) & Efficience (paramètres / RAM) & 4~Md, $\approx$ 3~Go & \cite{gemma3} \\
+\hline
+\end{longtable}
+\endgroup
+
+Ces repères, mis en regard dans le~\autoref{fig:llm-bench}, confortent l'idée d'une spécialisation : le modèle de code se distingue sur HumanEval, le modèle de raisonnement sur les tâches d'analyse, tandis que le plus petit mise sur sa frugalité. Ils restent toutefois des mesures externes, obtenues hors de notre contexte d'usage. La pertinence réelle de ces choix pour AIDEN est évaluée au chapitre~\ref{chap:tests}, où une campagne DeepEval~\cite{deepeval} mesure, sur des cas concrets, la fidélité et la qualité des réponses produites par les agents.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  % Grille horizontale et graduations de l'axe Y (0 a 100 %)
+  \foreach \y in {0,20,40,60,80,100}{
+    \draw[gray!25] (0,\y*0.045) -- (7,\y*0.045);
+    \node[left,gray!55!black,font=\scriptsize] at (-0.02,\y*0.045) {\y};
+  }
+  % Axes
+  \draw[->,thick,gray!60!black] (0,0) -- (0,5.05);
+  \draw[->,thick,gray!60!black] (0,0) -- (7,0);
+  \node[rotate=90,font=\scriptsize] at (-0.8,2.25) {Taux de réussite (\%)};
+  % Barre 1 : qwen2.5-coder:7b / HumanEval / 88 %
+  \fill[reportType] (1.2,0) rectangle (2.6,3.96);
+  \node[above,font=\bfseries] at (1.9,3.96) {88\,\%};
+  \node[below,align=center,font=\scriptsize] at (1.9,-0.05) {\texttt{qwen2.5-coder:7b}\\HumanEval};
+  % Barre 2 : deepseek-r1:14b / MATH-500 / 94 %
+  \fill[orange!80!black] (4.4,0) rectangle (5.8,4.23);
+  \node[above,font=\bfseries] at (5.1,4.23) {94\,\%};
+  \node[below,align=center,font=\scriptsize] at (5.1,-0.05) {\texttt{deepseek-r1:14b}\\MATH-500};
+\end{tikzpicture}
+\caption{Chaque modèle spécialisé sur son repère de référence : génération de code (HumanEval~\cite{humaneval}, d'après~\cite{qwen25coder}) et raisonnement mathématique (MATH-500, d'après~\cite{deepseekr1}). Les deux repères mesurent un taux de réussite, mais sur des tâches distinctes.}
+\label{fig:llm-bench}
+\end{figure}
+
+\subsection{Un modèle par profil de tâche}\label{subsec:llm-mapping}
+
+Faire tourner un modèle de langage a un coût en mémoire et en temps. Un modèle de 14 milliards de paramètres raisonne mieux, mais il est lent et gourmand ; un modèle de 4 milliards répond en un éclair, mais il se perd sur les tâches complexes. L'idée d'AIDEN est donc d'aligner le modèle sur le besoin réel de chaque agent, comme le montre le~\autoref{tab:llm-agents}.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash\footnotesize}p{3.6cm}|p{4.7cm}|p{5.3cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Modèle (Ollama)} & \textbf{Agents concernés} & \textbf{Raison du choix} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Modèle (Ollama)} & \textbf{Agents concernés} & \textbf{Raison du choix} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Affectation des modèles de langage aux agents}\label{tab:llm-agents}\\
+\endlastfoot
+\texttt{qwen3:8b} & Planner (A1), Guard, Intent Compiler & Excellent raisonnement multilingue (le français compris) et bon suivi d'instructions. \\
+\hline
+\texttt{qwen2.5-coder:7b} & Infrastructure (A2), CI/CD (A3), Déploiement (A4) & Spécialisé dans la génération de code (Terraform, YAML, Kubernetes). \\
+\hline
+\texttt{deepseek-r1:14b} & Debug (A6), Sécurité (A8) & Raisonnement complexe avec chaîne de pensée visible, idéal pour l'analyse de causes racines. \\
+\hline
+\texttt{gemma3:4b} & Supervision (A5), Feedback (A7) & Très léger (environ 4 Go de RAM), parfait pour des tâches continues en arrière-plan. \\
+\hline
+\end{longtable}
+\endgroup
+
+Pour que ce choix reste modulaire, tous les accès aux modèles passent par un point unique, le \textit{LLM Factory}. Aucun agent n'appelle Ollama directement : chacun demande simplement « le modèle de mon rôle » au factory, qui lit l'affectation dans la configuration. Changer de modèle pour un agent revient alors à modifier une seule ligne du fichier \texttt{.env}, sans toucher au code de l'agent. Ce découplage est précieux : il nous a permis de tester plusieurs modèles au fil du projet sans jamais réécrire la logique métier.
+
+\subsection{Fiabiliser les réponses des modèles}\label{subsec:llm-techniques}
+
+Un modèle de langage laissé libre produit du texte plausible, mais pas forcément exploitable par une machine. Trois techniques encadrent ses réponses.
+
+\begin{itemize}
+    \item \textbf{Sortie JSON forcée.} Lorsqu'un agent attend une structure de données (et non de la prose), le factory active le mode JSON d'Ollama. Le modèle ne peut plus « broder » : il doit remplir une structure. Cette contrainte réduit fortement les hallucinations et évite les erreurs de parsing en aval.
+    \item \textbf{Nettoyage de la chaîne de pensée.} Le modèle \texttt{deepseek-r1} expose son raisonnement entre des balises \texttt{\textless think\textgreater} avant de répondre. C'est utile pour comprendre son diagnostic, mais indésirable dans le JSON final : le factory retire donc automatiquement ce bloc avant de parser la réponse.
+    \item \textbf{Repli systématique.} Si malgré tout la réponse n'est pas un JSON valide, l'appel retourne une valeur de repli prédéfinie au lieu de faire échouer toute la chaîne. La plateforme dégrade gracieusement plutôt que de s'arrêter net.
+\end{itemize}
+
+\section{Ancrage Documentaire : le Pipeline RAG Hybride}\label{sec:rag}
+
+La génération augmentée par récupération (\ac{RAG}) est ce qui distingue AIDEN d'un simple assistant : avant de générer un artefact, l'agent va d'abord chercher des connaissances DevOps fiables et s'en sert comme contexte. Encore faut-il \emph{bien} chercher. Une recherche purement sémantique comprend le sens mais rate parfois un mot-clé technique précis (un nom d'erreur, une option de commande) ; une recherche purement lexicale trouve les mots exacts mais ignore les synonymes. AIDEN combine donc les deux dans un pipeline hybride, illustré par le~\autoref{fig:rag}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=reportType, rounded corners=3pt, fill=tableRow1!40, minimum width=2.6cm, minimum height=1.1cm, align=center},
+  fuse/.style={draw=reportType, rounded corners=3pt, fill=reportType!12, minimum width=2.3cm, minimum height=1.1cm, align=center},
+  resnode/.style={draw=reportType, rounded corners=3pt, fill=Gris2, minimum width=2.6cm, minimum height=1.1cm, align=center},
+  fl/.style={-{Stealth[length=3mm]}, line width=1pt, draw=reportType}
+]
+\node[box] (q)    at (0,0)      {Requête\\utilisateur};
+\node[box] (sem)  at (3.6,1.5)  {Sémantique\\ChromaDB\\(top 20)};
+\node[box] (bm)   at (3.6,-1.5) {Lexicale\\BM25\\(top 20)};
+\node[fuse](rrf)  at (7.2,0)    {Fusion RRF\\$k=60$};
+\node[fuse](rer)  at (10.4,0)   {Reranker\\bge-v2-m3\\(top 10)};
+\node[fuse](flt)  at (13.6,0)   {Filtre\\$\geq 0.35$};
+\node[resnode] (ctx) at (16.8,0) {Contexte\\(top 5) $\rightarrow$ LLM};
+
+\draw[fl] (q) -- (sem);
+\draw[fl] (q) -- (bm);
+\draw[fl] (sem) -- (rrf);
+\draw[fl] (bm) -- (rrf);
+\draw[fl] (rrf) -- (rer);
+\draw[fl] (rer) -- (flt);
+\draw[fl] (flt) -- (ctx);
+\end{tikzpicture}%
+}
+\caption{Pipeline de recherche hybride du RAG d'AIDEN}
+\label{fig:rag}
+\end{figure}
+
+Ce pipeline se parcourt de gauche à droite. La requête part simultanément dans deux directions. La \textbf{branche sémantique} interroge ChromaDB, où les documents sont indexés sous forme de vecteurs (\textit{embeddings}) issus d'un modèle multilingue : elle retourne les vingt passages les plus proches par similarité cosinus. En parallèle, la \textbf{branche lexicale} applique l'algorithme BM25~\cite{bm25} sur le même corpus, mis en cache, et retourne les vingt passages dont les mots collent le mieux à la requête. Les deux listes sont ensuite réconciliées par une \textbf{fusion par rang réciproque} (RRF), qui attribue à chaque document un score dépendant de son rang dans chaque liste, selon la formule
+
+\begin{equation*}
+\text{score}(d) = \sum_{i} \frac{1}{k + \text{rang}_i(d)}, \qquad k = 60,
+\end{equation*}
+
+où la constante $k = 60$ est la valeur recommandée par Cormack, Clarke et Büttcher~\cite{rrf}, les auteurs qui ont introduit cette méthode de fusion par rang réciproque en 2009. L'intérêt du RRF est qu'il ne demande pas de calibrer les scores des deux branches entre eux : il ne raisonne que sur les rangs. Les dix meilleurs candidats passent alors par un \textbf{reranker}, un modèle de type \textit{cross-encoder} (\texttt{bge-reranker-v2-m3}) qui relit chaque passage à la lumière de la requête et affine le classement. Enfin, un \textbf{filtre} écarte tout ce dont la pertinence reste inférieure à $0{,}35$ (un seuil fixé empiriquement) : si rien ne dépasse ce seuil, AIDEN préfère répondre « aucune information pertinente » plutôt que d'injecter du bruit dans le prompt. Seuls les cinq meilleurs passages, réellement pertinents, sont finalement fournis au modèle.
+
+\subsection{Construction et indexation de la base de connaissances}\label{subsec:rag-ingestion}
+
+Le pipeline de recherche décrit ci-dessus suppose qu'une base de connaissances existe déjà. Sa construction, réalisée une première fois puis mise à jour au besoin, suit les étapes du~\autoref{fig:rag-ingestion}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  fb/.style={draw=reportType, fill=tableRow1!40, rounded corners=3pt, minimum width=2.7cm, minimum height=1.0cm, align=center},
+  fl/.style={-{Stealth[length=3mm]}, draw=reportType, line width=1pt}]
+\node[fb] (doc)    at (0,0)    {Documents\\DevOps (\texttt{.md})};
+\node[fb] (chunk)  at (3.6,0)  {Découpage\\en fragments};
+\node[fb] (emb)    at (7.2,0)  {Calcul des\\embeddings};
+\node[fb, minimum width=3.4cm] (chroma) at (11.3,0) {Indexation ChromaDB\\(3 collections)};
+\draw[fl] (doc) -- (chunk);
+\draw[fl] (chunk) -- (emb);
+\draw[fl] (emb) -- (chroma);
+\end{tikzpicture}%
+}
+\caption{Pipeline d'ingestion et d'indexation de la base de connaissances}
+\label{fig:rag-ingestion}
+\end{figure}
+
+Les documents de départ, rédigés en Markdown, couvrent les bonnes pratiques DevOps, l'historique des incidents et leurs correctifs. Ils sont d'abord découpés en fragments qui se chevauchent légèrement, afin qu'une idée à cheval sur deux fragments ne soit jamais perdue. Chaque fragment est ensuite transformé en vecteur par un modèle d'\textit{embeddings} multilingue, ce qui permet d'interroger la base aussi bien en français qu'en anglais. Les vecteurs sont enfin rangés dans trois collections distinctes de ChromaDB : une base de connaissances générale, un historique des incidents et la mémoire épisodique. Au démarrage du backend, un index lexical BM25 est également pré-chargé, afin que la toute première recherche ne subisse pas de latence.
+
+\section{Implémentation des Agents}\label{sec:impl-agents}
+
+Nous décrivons maintenant les neuf agents, en suivant l'ordre dans lequel ils interviennent au cours d'un déploiement.
+
+\subsection{L'orchestrateur et l'analyseur de dépôt (A0)}\label{subsec:agent-a0}
+
+Tout commence par l'orchestrateur (A0), qui joue deux rôles. En amont, son \textit{analyzer} clone le dépôt et le qualifie : il détecte le langage et le framework, puis classe l'état des artefacts existants dans l'une de quatre catégories, présentées au~\autoref{tab:etats-repo}. Ce diagnostic conditionne toute la suite : inutile de générer un \texttt{Dockerfile} qui existe déjà et fonctionne. En aval, l'orchestrateur exécute le graphe de tâches produit par l'agent Planner : il publie les tâches prêtes sur le bus \textit{Redis Streams}, écoute les résultats, débloque les tâches suivantes et déclenche la validation humaine au bon moment. L'analyse du dépôt, en particulier, ne se limite pas à lire l'extension des fichiers : l'orchestrateur inspecte les fichiers caractéristiques de chaque écosystème, un \texttt{requirements.txt} ou un \texttt{manage.py} pour Python et Django, un \texttt{package.json} pour Node, et en déduit non seulement le langage et le framework, mais aussi des besoins implicites, comme la présence d'une base de données. C'est cette compréhension fine du dépôt qui distingue \ac{AIDEN} d'un simple générateur de gabarits.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{2.6cm}|p{11.4cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{État} & \textbf{Signification et action} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{État} & \textbf{Signification et action} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Les quatre états d'un artefact selon l'analyseur (A0)}\label{tab:etats-repo}\\
+\endlastfoot
+EXIST & L'artefact est présent et valide : on le réutilise tel quel. \\
+\hline
+INCOMPLETE & L'artefact existe mais lui manque des éléments : on le complète. \\
+\hline
+INCORRECT & L'artefact existe mais comporte des erreurs : on le corrige. \\
+\hline
+ABSENT & L'artefact n'existe pas : on le génère intégralement. \\
+\hline
+\end{longtable}
+\endgroup
+
+Un mot, enfin, sur la manière dont l'orchestrateur coordonne concrètement les agents. Plutôt que de les appeler directement, il s'appuie sur \textit{Redis Streams}, suivant un modèle d'acteurs. Trois canaux structurent les échanges : un premier où l'orchestrateur publie les tâches prêtes, un deuxième où les agents déposent leurs résultats, et un troisième réservé à la validation humaine. Chaque agent écoute le premier canal, se saisit des tâches qui lui sont destinées, puis publie son résultat sur le deuxième ; l'orchestrateur y réagit en débloquant les tâches suivantes. Ce découplage rend l'ensemble résilient : un agent lent ne bloque pas les autres, et le plan d'exécution, sauvegardé dans Redis, permet de reprendre après une interruption.
+
+\subsection{L'Intent Compiler et l'Agent Planner (A1)}\label{subsec:agent-a1}
+
+Avant de planifier, encore faut-il comprendre l'intention. C'est le rôle de l'\textit{Intent Compiler}, qui évalue chaque requête sur quatre axes chiffrés de 0 à 100 : le \textbf{risque} (une mise en production nocturne est plus risquée qu'un déploiement en journée, par exemple), le \textbf{coût}, la \textbf{conformité} et l'\textbf{urgence}. De la combinaison de ces quatre scores découle le choix d'une \textbf{stratégie de déploiement}, résumée au~\autoref{tab:strategies}. C'est un point important pour la sécurité : la plateforme n'applique pas aveuglément la même méthode à toutes les situations.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{2.6cm}|p{5.0cm}|p{6.0cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Stratégie} & \textbf{Conditions} & \textbf{Comportement} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Stratégie} & \textbf{Conditions} & \textbf{Comportement} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Stratégies de déploiement choisies par l'Intent Compiler}\label{tab:strategies}\\
+\endlastfoot
+Rolling & Conditions stables (risque et coût faibles) & Remplacement progressif, pod par pod, sans interruption. \\
+\hline
+Canary & Risque modéré & Test sur 5\% du trafic avant promotion complète. \\
+\hline
+Blue-Green & Urgence ou risque élevé & Deux environnements en parallèle, retour arrière en quelques secondes. \\
+\hline
+Dark Launch & Risque élevé & Déploiement silencieux : aucun utilisateur n'est exposé avant validation manuelle. \\
+\hline
+Defer & Risque trop élevé ou budget dépassé & Report du déploiement à un moment plus favorable. \\
+\hline
+\end{longtable}
+\endgroup
+
+Comment ces quatre scores sont-ils calculés ? Tout repose sur des règles déterministes, écrites en Python, sans le moindre appel à un modèle de langage. Ce choix est délibéré : une décision aussi sensible que la stratégie de déploiement ne doit pas dépendre d'une éventuelle hallucination. Le~\autoref{tab:score-risque} détaille par exemple la composition du score de risque, qui combine le moment du déploiement et l'état récent de la production.
+
+\begingroup
+\renewcommand{\arraystretch}{1.12}\footnotesize
+\begin{longtable}{|>{\centering\arraybackslash}p{2.0cm}|p{3.5cm}|>{\centering\arraybackslash}p{1.0cm}|p{5.9cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Facteur} & \textbf{Condition} & \textbf{Points} & \textbf{Justification} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Facteur} & \textbf{Condition} & \textbf{Points} & \textbf{Justification} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Composition du score de risque}\label{tab:score-risque}\\
+\endlastfoot
+Jour & Vendredi & +40 & Un défaut éclate souvent une fois l'équipe partie pour le week-end. \\
+\hline
+Jour & Samedi ou dimanche & +30 & Effectifs réduits, mais trafic (et donc impact) plus faibles. \\
+\hline
+Heure & Heures à fort taux d'échec (0, 10, 12, 16, 21 h) & +15 & Créneaux les plus accidentogènes, appris de la mémoire épisodique. \\
+\hline
+Heure & Nuit (22 h à 6 h) & +30 & Hors heures de bureau : quasiment personne ne surveille. \\
+\hline
+Heure & Soirée (à partir de 17 h) & +20 & L'équipe commence à quitter son poste. \\
+\hline
+Incidents récents & Par incident sur 7 jours & +5 (max 20) & Une instabilité récente en annonce souvent une autre. \\
+\hline
+Taux d'erreur en production & Supérieur à 5\% & +25 & Production déjà très dégradée : y toucher est risqué. \\
+\hline
+Taux d'erreur en production & Supérieur à 2\% & +15 & Production déjà fragilisée. \\
+\hline
+\end{longtable}
+\endgroup
+
+La logique d'ensemble tient en une idée : plus le moment est défavorable, parce que l'équipe est peu disponible ou parce que la production est déjà fragile, plus le score grimpe. C'est ce qui explique que le vendredi soit plus pénalisé que le week-end, un défaut introduit ce jour-là restant souvent sans correctif jusqu'au lundi. Les composantes horaires sont mutuellement exclusives, pour éviter tout double comptage, et le total est plafonné à 100.
+
+Les trois autres scores suivent la même logique. Le \textbf{coût} dépend du budget cloud restant : un budget très entamé fait grimper le score. La \textbf{conformité} augmente à l'approche d'un audit et avec le nombre de vulnérabilités critiques ouvertes. L'\textbf{urgence}, enfin, bascule à 85 dès qu'un mot-clé d'urgence (« panne », « urgent », « production down »\dots) est repéré dans la requête. Une fois les quatre scores connus, une matrice de décision tranche, comme le montre le~\autoref{tab:matrice-decision}.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|p{8.0cm}|>{\centering\arraybackslash}p{4.4cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Condition (évaluée dans l'ordre)} & \textbf{Stratégie retenue} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Condition (évaluée dans l'ordre)} & \textbf{Stratégie retenue} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Matrice de décision de la stratégie de déploiement}\label{tab:matrice-decision}\\
+\endlastfoot
+Risque $\geq 85$ et urgence $< 50$ & DEFER (reporter) \\
+\hline
+Risque $\geq 70$ et coût $\geq 70$ & Dark Launch \\
+\hline
+Risque $\geq 70$ et conformité $\geq 60$ & Dark Launch \\
+\hline
+Urgence $\geq 70$ & Blue-Green \\
+\hline
+Risque $\geq 40$ & Canary \\
+\hline
+Aucune des conditions ci-dessus & Rolling \\
+\hline
+\end{longtable}
+\endgroup
+
+L'agent Planner (A1), quant à lui, traduit cette intention en un graphe de tâches (\ac{DAG}). À partir de la requête et du diagnostic du dépôt, il décide quels agents mobiliser (faut-il générer de l'infrastructure ? un pipeline ? un scan de sécurité ?), établit les dépendances entre les tâches et marque celles qui nécessitent une validation humaine. C'est ce graphe que l'orchestrateur exécutera.
+
+\subsection{La génération d'artefacts et le déploiement (A2, A3, A4)}\label{subsec:agents-generation}
+
+Trois agents partagent le modèle de code \texttt{qwen2.5-coder:7b}, chacun pour un type d'artefact. L'agent d'infrastructure (A2) produit le code Terraform, l'agent CI/CD (A3) génère le workflow GitHub Actions, et l'agent de déploiement (A4) construit les manifestes Kubernetes puis pilote le déploiement réel. Nous détaillons ce dernier plus loin, car il concentre une part importante de la logique opérationnelle (construction de l'image, publication, application des manifestes, exposition du service). Dans les trois cas, le \ac{RAG} intervient en amont pour fournir des exemples et des bonnes pratiques, ce qui améliore nettement la qualité et la validité des fichiers produits.
+
+Regardons de plus près ce que produit chacun. L'\textbf{agent d'infrastructure (A2)} génère du code Terraform en langage \ac{HCL} : il déclare le fournisseur, le namespace cible et les ressources nécessaires au déploiement, en adaptant le tout à la pile détectée dans le dépôt. L'\textbf{agent CI/CD (A3)}, lui, produit un workflow GitHub Actions complet, versionnable directement dans le dépôt : déclenché à chaque \textit{push} ou \textit{pull request}, ce workflow enchaîne la construction de l'image, l'exécution des tests, l'analyse de la qualité et un contrôle de sécurité. L'\textbf{agent de déploiement (A4)}, le plus riche des trois, orchestre une séquence complète : il construit l'image Docker, la publie sur le registre, ajoute au besoin une base PostgreSQL, applique les manifestes sur le cluster, attend que les pods soient prêts, puis expose le service. Il sait par ailleurs cibler indifféremment un cluster local ou le cluster K3s d'Azure, selon la configuration.
+
+\subsection{La supervision et l'auto-réparation 5-Why (A5, A6)}\label{subsec:agent-a5a6}
+
+Déployer ne suffit pas : il faut s'assurer que l'application tourne, et réagir quand elle échoue. L'agent de supervision (A5), léger et continu, surveille la santé des pods et collecte les métriques. Lorsqu'il détecte une anomalie (un pod qui redémarre en boucle, une image qui ne se télécharge pas), il passe la main à l'agent de debug (A6). Celui-ci, propulsé par le modèle de raisonnement \texttt{deepseek-r1}, mène une \textbf{analyse des causes racines} selon la méthode des « 5 pourquoi » : il remonte la chaîne des causes jusqu'à l'origine réelle du problème, puis propose un correctif. Ce cycle est illustré par le~\autoref{fig:autorepair}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  stepbox/.style={draw=reportType, rounded corners=3pt, fill=tableRow1!40, minimum width=2.7cm, minimum height=1.1cm, align=center},
+  gate/.style={draw=orange!80!black, line width=0.8pt, fill=orange!15, diamond, aspect=2.2, align=center, inner sep=1pt, font=\scriptsize\bfseries},
+  fl/.style={-{Stealth[length=3mm]}, line width=1pt, draw=reportType}
+]
+\node[stepbox] (mon) at (0,0)     {A5\\détecte\\une anomalie};
+\node[stepbox] (rca) at (3.4,0)   {A6\\analyse 5-Why\\(deepseek-r1)};
+\node[stepbox] (fix) at (6.8,0)   {Correctif\\proposé};
+\node[gate] (hitl)at (10.0,0)  {Validation\\Ops};
+\node[stepbox] (dep) at (13.4,0)  {A4\\redéploie};
+
+\draw[fl] (mon) -- (rca);
+\draw[fl] (rca) -- (fix);
+\draw[fl] (fix) -- (hitl);
+\draw[fl] (hitl) -- (dep);
+\draw[fl] (dep.south) -- ++(0,-1.3) -| (mon.south);
+\node[font=\scriptsize] at (6.7,-2.15) {nouvelle surveillance};
+\end{tikzpicture}%
+}
+\caption{Boucle d'auto-réparation : de la détection à la correction}
+\label{fig:autorepair}
+\end{figure}
+
+La lecture de ce schéma montre bien que l'auto-réparation n'est pas totalement automatique, et c'est voulu. Une fois le correctif proposé par l'agent de debug, il n'est pas appliqué sans contrôle : il passe par une validation humaine (le losange orange) avant que l'agent de déploiement ne redéploie. La boucle se referme ensuite sur une nouvelle phase de surveillance. Ce garde-fou évite qu'une correction hasardeuse n'aggrave la situation en production.
+
+\subsection{Supervision visuelle avec Prometheus et Grafana}\label{subsec:grafana}
+
+Collecter des métriques ne sert à rien si l'on ne peut pas les lire d'un coup d'œil. La supervision d'AIDEN s'appuie donc sur deux briques complémentaires : \textbf{Prometheus}~\cite{prometheus}, qui collecte et stocke les séries temporelles, et \textbf{Grafana}~\cite{grafana}, qui les met en forme sous forme de tableaux de bord. Prometheus interroge deux sources : le backend lui-même, instrumenté pour exposer ses métriques \ac{HTTP} (nombre de requêtes, latences, taux d'erreur par point d'entrée), et un \textit{node-exporter} qui remonte les métriques système (processeur, mémoire, disque, réseau).
+
+Plutôt que de réinventer des tableaux de bord, nous avons intégré deux dashboards éprouvés du \textbf{catalogue officiel Grafana}, provisionnés automatiquement au démarrage et connectés à notre Prometheus : \textbf{Node Exporter Full} pour la vue système, et \textbf{FastAPI Observability} pour la vue applicative, cette dernière étant taillée pour la bibliothèque d'instrumentation employée par le backend. L'agent de supervision (A5) va plus loin : à chaque déploiement, il crée en outre, via l'\ac{API} de Grafana, un tableau de bord dédié au service déployé.
+
+Le point notable est que ces tableaux de bord ne vivent pas dans une application à part : ils sont \textbf{embarqués directement dans l'écran de supervision} d'AIDEN, au moyen d'un cadre intégré. Un sélecteur permet de basculer entre la vue système et la vue applicative sans jamais quitter la plateforme, comme le montre le~\autoref{fig:grafana}.
+
+\begin{figure}[H]
+\centering
+\IfFileExists{images/screen_grafana.png}
+  {\includegraphics[width=\linewidth]{images/screen_grafana.png}}
+  {\fbox{\parbox[c][4.5cm][c]{0.85\linewidth}{\centering\itshape Dashboard Grafana embarqué dans l'écran de supervision.\\[4pt] Capture à insérer : \texttt{images/screen\_grafana.png}}}}
+\caption{Tableau de bord Grafana « Node Exporter Full » intégré à la supervision d'AIDEN}
+\label{fig:grafana}
+\end{figure}
+
+Cette intégration traduit une intention de conception : offrir une supervision de niveau professionnel, avec des graphes temps réel qui se rafraîchissent d'eux-mêmes, tout en restant dans un point d'entrée unique. L'opérateur observe l'état de la machine et celui de l'application côte à côte, et peut d'un clic ouvrir le tableau de bord complet dans Grafana pour une analyse plus fine.
+
+\subsection{Le feedback et l'agent de sécurité (A7, A8)}\label{subsec:agent-a8}
+
+En fin de course, l'agent de feedback (A7) capitalise : il consigne le résultat de l'exécution dans la mémoire épisodique, pour que les déploiements futurs profitent de l'expérience passée. L'agent de sécurité (A8), enfin, réalise un audit complet en orchestrant cinq outils spécialisés, chacun couvrant un angle différent, comme le détaille le~\autoref{tab:securite-outils}. Les résultats sont consolidés en un score global unique, plus parlant pour l'utilisateur qu'une liste brute de vulnérabilités.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{2.6cm}|p{5.2cm}|p{5.6cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Outil} & \textbf{Cible} & \textbf{Type d'analyse} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Outil} & \textbf{Cible} & \textbf{Type d'analyse} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Les cinq outils de l'audit de sécurité (A8)}\label{tab:securite-outils}\\
+\endlastfoot
+Bandit~\cite{bandit} & Code source Python & Analyse statique de sécurité (\ac{SAST}). \\
+\hline
+Checkov~\cite{checkov} & Infrastructure (Terraform, K8s) & Détection de mauvaises configurations. \\
+\hline
+Trivy~\cite{trivy} & Image Docker et dépendances & Recherche de vulnérabilités (\ac{CVE}). \\
+\hline
+OPA & Manifestes Kubernetes & Vérification de politiques (pas de \texttt{root}, limites définies). \\
+\hline
+SonarQube~\cite{sonarqube} & Qualité du code & Dette technique et vulnérabilités. \\
+\hline
+\end{longtable}
+\endgroup
+
+Comment ces constats se résument-ils en un score unique et lisible ? La plateforme part de 100 points et retranche un poids fonction de la sévérité de chaque faille : trente points pour une vulnérabilité critique, quinze pour une élevée, cinq pour une moyenne et un pour une faible. Le score obtenu est ensuite coloré pour une lecture immédiate : rouge en dessous de 50, orange entre 50 et 75, vert au-delà. L'utilisateur saisit ainsi d'un coup d'œil l'état de sécurité de son déploiement, sans avoir à éplucher la liste complète des constats.
+
+Du côté de la supervision, l'agent A5 s'appuie sur les sondes de santé et les métriques exposées pour repérer une anomalie au plus tôt. Lorsqu'il détecte un pod en échec, il transmet à l'agent de debug (A6) le contexte utile : type d'incident, journaux et état des ressources. C'est ce contexte qui nourrit l'analyse 5-Why et permet à A6 de remonter jusqu'à la cause racine plutôt que de se contenter de traiter le symptôme.
+
+\section{Implémentation du Backend}\label{sec:impl-backend}
+
+Le backend est le chef d'orchestre technique : il reçoit les requêtes, coordonne les agents, diffuse la progression et conserve la mémoire de la plateforme.
+
+\subsection{API asynchrone et communication temps réel (SSE)}\label{subsec:api-sse}
+
+Comme expliqué au chapitre précédent, FastAPI a été retenu pour son modèle asynchrone, et les commandes système longues sont déportées dans un \textit{thread pool} pour ne pas bloquer le serveur. Le point le plus intéressant côté backend est la diffusion en temps réel. Lorsqu'un déploiement démarre, chaque étape (« dépôt cloné », « image construite », « en attente d'approbation ») est ajoutée à une file d'attente asynchrone interne. Un point d'entrée dédié lit cette file et renvoie les étapes au navigateur au format \ac{SSE}, une étape à la fois, sans jamais fermer la connexion avant la fin. L'utilisateur voit ainsi le déploiement se construire sous ses yeux, ce qui change radicalement l'expérience par rapport à une longue attente muette.
+
+Techniquement, ce mécanisme repose sur une file d'attente asynchrone interne, alimentée par les agents à mesure qu'ils progressent et vidée par le point d'entrée de streaming. Le choix du \ac{SSE}, plutôt qu'une solution plus lourde comme les WebSockets, tient à la nature même du besoin : le flux ne circule que dans un sens, du serveur vers le client, et il s'appuie sur du \ac{HTTP} ordinaire, ce qui simplifie autant le serveur que le navigateur. En cas de coupure réseau, la connexion se rétablit d'elle-même, sans que l'utilisateur ait à recharger la page.
+
+\subsection{Mémoire épisodique et apprentissage}\label{subsec:memoire}
+
+AIDEN garde le souvenir de ce qu'elle a fait. Chaque exécution est enregistrée dans PostgreSQL sous forme d'\textit{épisode} : la requête, les décisions prises, le résultat, les éventuelles erreurs. À ce souvenir est associé un « ADN de code », c'est-à-dire une empreinte cryptographique (SHA-256) du dépôt traité. Grâce à cette empreinte, la plateforme reconnaît un dépôt déjà rencontré et peut réutiliser les leçons d'un déploiement antérieur : quelle stratégie a fonctionné, quelle erreur a été résolue et comment. C'est le socle d'une amélioration progressive au fil des usages.
+
+Chaque épisode conserve les éléments qui permettront de rejouer ou d'expliquer une décision : la requête d'origine, la stratégie retenue et ses quatre scores, le résultat obtenu et, le cas échéant, l'incident rencontré avec son correctif. L'empreinte SHA-256 du dépôt joue le rôle d'un identifiant stable, qui permet de retrouver rapidement les exécutions passées d'un même projet. À cette mémoire des déploiements s'ajoute une mémoire conversationnelle, qui conserve le fil des échanges et donne à l'assistant une continuité d'un message à l'autre.
+
+Le~\autoref{fig:memoire} illustre cette boucle d'apprentissage : chaque exécution laisse une trace, et cette trace profite aux déploiements suivants du même dépôt.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  mb/.style={draw=reportType, fill=tableRow1!40, rounded corners=3pt, minimum width=4.2cm, minimum height=1.2cm, align=center},
+  fl/.style={-{Stealth[length=3mm]}, draw=reportType, line width=1pt},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=2pt}]
+\node[mb] (exec)  at (0,0)    {Exécution\\terminée};
+\node[mb] (store) at (7.8,0)  {Épisode enregistré\\(PostgreSQL + ADN SHA-256)};
+\node[mb] (next)  at (7.8,-3) {Nouveau déploiement\\du même dépôt};
+\node[mb] (reuse) at (0,-3)   {Réutilisation\\des leçons passées};
+\draw[fl] (exec) -- (store);
+\draw[fl] (store) -- node[lbl,right]{recherche par ADN} (next);
+\draw[fl] (next) -- (reuse);
+\draw[fl] (reuse) -- node[lbl,left]{décision mieux informée} (exec);
+\end{tikzpicture}%
+}
+\caption{Boucle d'apprentissage par la mémoire épisodique}
+\label{fig:memoire}
+\end{figure}
+
+\section{Sécurité Zero Trust}\label{sec:securite}
+
+La sécurité n'a pas été ajoutée après coup : elle imprègne l'architecture selon le principe \textit{Zero Trust}, résumé par la formule « ne jamais faire confiance par défaut, toujours vérifier ». Trois mécanismes le concrétisent.
+
+\begin{itemize}
+    \item \textbf{Authentification et autorisation.} Chaque requête doit présenter un jeton \ac{JWT} valide, délivré par Keycloak. Le rôle porté par ce jeton est confronté à la hiérarchie \ac{RBAC} (Viewer, Développeur, Ops, Admin) avant toute action : un Viewer ne pourra jamais lancer un déploiement.
+    \item \textbf{Gestion centralisée des secrets.} Les informations sensibles (tokens GitHub, identifiants) ne vivent pas dans le code ni dans les fichiers versionnés : elles sont stockées dans HashiCorp Vault~\cite{vault} et récupérées à la demande.
+    \item \textbf{Validation humaine des actions critiques.} Le déploiement, action la plus lourde de conséquences, exige toujours l'approbation explicite d'un Ops, conformément au principe du \textit{Human-in-the-loop}.
+\end{itemize}
+
+Le~\autoref{fig:zero-trust} résume l'enchaînement des contrôles appliqués à chaque requête sensible : vérification du jeton, contrôle du rôle, puis, pour une action critique, passage par la porte de validation humaine.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  fb/.style={draw=reportType, fill=tableRow1!40, rounded corners=3pt, minimum width=2.6cm, minimum height=1.0cm, align=center},
+  gt/.style={draw=orange!80!black, fill=orange!15, diamond, aspect=2.4, align=center, inner sep=1pt, font=\scriptsize\bfseries},
+  fl/.style={-{Stealth[length=2.6mm]}, draw=reportType, line width=1pt},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1.5pt}]
+\node[fb] (req)  at (0,0)    {Requête};
+\node[fb] (jwt)  at (3.3,0)  {Vérification\\du jeton JWT};
+\node[fb] (rbac) at (6.8,0)  {Contrôle du\\rôle (RBAC)};
+\node[gt] (hitl) at (10.4,0) {Action\\critique ?};
+\node[fb] (act)  at (15.4,0) {Exécution};
+\node[fb, fill=Gris2] (vault) at (15.4,-2.4) {Vault\\(secrets)};
+\draw[fl] (req) -- (jwt);
+\draw[fl] (jwt) -- (rbac);
+\draw[fl] (rbac) -- (hitl);
+\draw[fl] (hitl) -- node[lbl]{validation Ops} (act);
+\draw[fl, draw=Gris1] (vault) -- node[lbl,right]{fournit les secrets} (act);
+\end{tikzpicture}%
+}
+\caption{Enchaînement des contrôles de sécurité Zero Trust}
+\label{fig:zero-trust}
+\end{figure}
+
+À cette sécurité de la plateforme s'ajoute la sécurité des livrables, assurée par l'audit multi-outils de l'agent de sécurité (A8) décrit plus haut. AIDEN protège donc à la fois \emph{elle-même} et \emph{ce qu'elle produit}.
+
+\section{Déploiement sur le Cluster K3s Azure}\label{sec:deploiement-k3s}
+
+Le déploiement réel constitue l'aboutissement de la chaîne. AIDEN cible un cluster \textbf{K3s}, une distribution Kubernetes légère, hébergé sur une machine virtuelle Azure, dans le namespace dédié \texttt{aida-staging}. Le processus, piloté par l'agent de déploiement (A4), enchaîne plusieurs étapes : construction de l'image Docker, publication sur un registre (DockerHub), application des manifestes générés, puis exposition du service. Pour rendre l'application accessible depuis l'extérieur via l'adresse publique du nœud, les services sont exposés en mode \textit{NodePort}. La politique de récupération d'image est fixée à \texttt{Always}, afin que le cluster tire systématiquement la dernière version publiée.
+
+Il convient de lever ici une ambiguïté fréquente : K3s n'est pas une technologie concurrente de Kubernetes, mais une \emph{distribution} allégée et pleinement conforme à la norme Kubernetes. Elle expose exactement la même \ac{API} et les mêmes objets (Deployment, Service, etc.). Par conséquent, les manifestes standard et les quatre stratégies de déploiement présentées ci-après s'appliquent à K3s \textbf{à l'identique}, sans la moindre adaptation. La seule différence est d'ordre opérationnel : K3s embarque un binaire unique et remplace certains composants lourds par des équivalents plus simples, ce qui la rend particulièrement adaptée à un nœud unique comme notre environnement de \textit{staging} sur Azure.
+
+Au-delà du simple lancement, les manifestes générés embarquent d'emblée les bonnes pratiques de production : sondes de vivacité (\textit{liveness}) et de disponibilité (\textit{readiness}), montée en charge automatique (\ac{HPA}), budget de disruption (\ac{PDB}) et limites de ressources dimensionnées selon le framework détecté. Concrètement, les valeurs de \textit{requests} et de \textit{limits} garantissent que le pod obtient les ressources dont il a besoin sans pouvoir monopoliser le nœud ; la sonde \textit{liveness} permet à Kubernetes de redémarrer un conteneur bloqué, tandis que la sonde \textit{readiness} l'empêche de recevoir du trafic tant qu'il n'est pas réellement prêt. Autant d'éléments qu'un ingénieur devrait normalement écrire à la main, et qu'\ac{AIDEN} produit automatiquement. Un extrait d'un manifeste réellement généré est reproduit en annexe (voir l'annexe~\ref{annexe:manifeste}).
+
+\subsection{Les stratégies de déploiement}\label{subsec:strategies-deploiement}
+
+Selon la décision prise par l'\textit{Intent Compiler}, l'agent de déploiement applique l'une de quatre stratégies, dont les manifestes diffèrent sensiblement. Le~\autoref{tab:strategies-detail} les met en regard.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{2.4cm}|p{6.0cm}|>{\centering\arraybackslash}p{2.4cm}|>{\centering\arraybackslash}p{2.0cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Stratégie} & \textbf{Principe} & \textbf{Trafic} & \textbf{Rollback} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Stratégie} & \textbf{Principe} & \textbf{Trafic} & \textbf{Rollback} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Comparaison des quatre stratégies de déploiement}\label{tab:strategies-detail}\\
+\endlastfoot
+Rolling & Remplacement progressif, pod par pod & 100\% continu & Progressif \\
+\hline
+Canary & Nouvelle version sur une fraction du trafic & 5\% puis promotion & Suppression du canary \\
+\hline
+Blue-Green & Deux environnements complets en parallèle & Bascule instantanée & 2 secondes \\
+\hline
+Dark Launch & Version déployée sans service exposé & 0\% (silencieux) & Suppression \\
+\hline
+\end{longtable}
+\endgroup
+
+La stratégie \textit{blue-green} mérite une illustration, car c'est la plus parlante. Deux versions coexistent, « bleue » et « verte » ; seul le Service décide laquelle reçoit le trafic. Basculer revient à repointer ce Service vers l'autre version, et un retour arrière prend alors quelques secondes. Le~\autoref{fig:blue-green} schématise ce mécanisme.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.7\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  bx/.style={draw=reportType, rounded corners=3pt, minimum width=3.0cm, minimum height=1.15cm, align=center},
+  fl/.style={-{Stealth[length=3mm]}, draw=reportType, line width=1pt},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=2pt}]
+\node[bx, fill=tableRow1!50] (svc) at (0,0) {Service};
+\node[bx, fill=blue!12] (blue)  at (6,1.7)  {Blue (v1)\\100\% du trafic};
+\node[bx, fill=green!14] (green) at (6,-1.7) {Green (v2)\\0\% (standby)};
+\draw[fl] (svc) -- node[lbl,pos=0.55]{trafic actif} (blue);
+\draw[fl, dashed, draw=Gris1] (svc) -- node[lbl,pos=0.55]{bascule (\texttt{kubectl patch})} (green);
+\end{tikzpicture}%
+}
+\caption{Mécanisme de la stratégie blue-green}
+\label{fig:blue-green}
+\end{figure}
+
+\section{Implémentation du Frontend}\label{sec:impl-frontend}
+
+L'interface d'AIDEN est une application React à page unique, en TypeScript, organisée en plusieurs sections accessibles depuis une barre latérale (déploiement, infrastructure, monitoring, sécurité, historique et bien d'autres). Nous présentons ici ses quatre écrans principaux. Le fil rouge, déjà évoqué, est le suivi en temps réel via \ac{SSE}, et les captures qui suivent en sont directement extraites.
+
+Sous le capot, l'interface mobilise un écosystème React moderne : la gestion des données venues du serveur s'appuie sur \textit{TanStack Query}, l'état global de l'application sur \textit{Zustand}, les composants accessibles sur \textit{Radix UI} habillés par \textit{TailwindCSS}, et les animations sur \textit{Framer Motion}. Les graphiques de la page analytique reposent, eux, sur \textit{Recharts}. Cet assemblage, courant dans les applications professionnelles, procure une interface à la fois réactive, accessible et maintenable.
+
+\subsection{Le chat conversationnel}\label{subsec:chat-conversationnel}
+
+C'est la porte d'entrée : l'utilisateur y formule sa demande en langage naturel et voit s'afficher, ligne à ligne, le déroulé de l'exécution (\autoref{fig:screen-chat}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{images/screen_chat.png}
+\caption{Interface de chat conversationnel}
+\label{fig:screen-chat}
+\end{figure}
+
+Cet écran matérialise le principe fondateur d'AIDEN : parler à la plateforme comme à un collègue, sans connaître la syntaxe de Terraform ou de Kubernetes. Pour amorcer l'échange, AIDEN propose quelques requêtes types (déployer une branche en stratégie canary, lancer un scan de sécurité complet, vérifier l'état de l'infrastructure, ou encore consulter les incidents récents et leurs causes). L'utilisateur peut également rattacher un dépôt GitHub ou un fichier manifeste à sa demande, grâce aux boutons dédiés. Une fois la requête envoyée, la zone de conversation affiche la progression du déploiement au fil de l'eau.
+
+\subsection{Le dashboard de déploiement}\label{subsec:dashboard-deploiement}
+
+Le dashboard donne une vue synthétique et vivante de l'état du cluster et de l'avancement des tâches (\autoref{fig:screen-dashboard}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{images/screen_dashboard.png}
+\caption{Suivi Kubernetes : pods du namespace \texttt{aida-staging} sur K3s Azure}
+\label{fig:screen-dashboard}
+\end{figure}
+
+Cette vue se connecte en direct au cluster (mention « kubectl connected », rafraîchissement toutes les 5 secondes) et liste les pods du namespace \texttt{aida-staging} déployés sur K3s Azure (\texttt{172.160.248.111}). Pour chaque pod, on lit son statut, son nombre de redémarrages, sa consommation en CPU et en mémoire ainsi que son âge. La capture illustre d'ailleurs une stratégie \textit{blue-green} en action : les pods \texttt{bakerydemo-blue} et \texttt{bakerydemo-green} coexistent, aux côtés de la base PostgreSQL. Un bandeau confirme que l'application est déployée et accessible, avec un bouton « Ouvrir l'application ». C'est ici que le suivi temps réel prend tout son sens : les indicateurs se mettent à jour d'eux-mêmes, sans rechargement de la page.
+
+\subsection{La fenêtre de sécurité}\label{subsec:fenetre-securite}
+
+Cet écran restitue le résultat de l'audit de l'agent de sécurité (A8) sous une forme lisible (\autoref{fig:screen-security}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{images/screen_security.png}
+\caption{Fenêtre de sécurité et score d'audit}
+\label{fig:screen-security}
+\end{figure}
+
+En haut, cinq cartes résument l'état de chaque outil (Bandit, Checkov, Trivy, OPA, SonarQube), avec son statut (réussi ou en attente) et son nombre de constats : sur la capture, Trivy remonte à lui seul 225 vulnérabilités sur l'image et ses dépendances. En dessous, la liste des constats est filtrable par sévérité, de CRITICAL à LOW. On y trouve aussi bien des vulnérabilités logicielles (par exemple des \ac{CVE} critiques détectées par Trivy) que des mauvaises configurations d'infrastructure (par exemple un \texttt{Dockerfile} qui s'exécute en tant que \texttt{root}, signalé par Checkov). L'objectif est de rendre l'audit actionnable, même pour un utilisateur qui n'est pas expert en sécurité.
+
+\subsection{L'historique et les analytiques}\label{subsec:historique-analytiques}
+
+Le dernier écran capitalise sur la mémoire épisodique pour restituer les déploiements passés et des indicateurs agrégés (\autoref{fig:screen-history}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{images/screen_history.png}
+\caption{Historique des déploiements et analytiques}
+\label{fig:screen-history}
+\end{figure}
+
+Cet écran s'ouvre sur quatre indicateurs clés : le nombre total de déploiements, le taux de succès, le nombre d'échecs et le risque moyen (sur la capture, 186 déploiements, 90\% de succès et un risque moyen de 30\%). En dessous, grâce à la bibliothèque de graphiques \textit{recharts}, plusieurs visualisations donnent du recul : un histogramme de l'activité des sept derniers jours (déploiements réussis, échoués ou partiels), une courbe d'évolution du risque au fil des déploiements, et un diagramme en anneau montrant la répartition des stratégies employées (blue-green, canary, rolling). Ces analytiques s'appuient directement sur la mémoire épisodique décrite plus haut.
+
+\section{Tests et Évaluation}\label{sec:tests}
+
+Une plateforme qui s'appuie sur des modèles de langage pose une question particulière : comment tester ce qui n'est pas déterministe ? AIDEN combine deux approches. D'un côté, des tests classiques (avec \textit{pytest}) valident la logique déterministe : parsing des manifestes, construction du graphe de tâches, application des règles de rôle. De l'autre, la qualité des sorties des \ac{LLM} est mesurée avec \textit{DeepEval}, un cadre d'évaluation dédié aux applications à base de modèles de langage.
+
+Le pipeline \ac{RAG} a fait l'objet d'une attention spécifique, avec une suite de tests couvrant des questions en français et en anglais, ainsi que des « pièges » : des requêtes dont la réponse ne figure pas dans la base, pour vérifier qu'AIDEN répond bien « aucune information pertinente » au lieu d'inventer. Cette exigence rejoint l'objectif de fiabilité qui a guidé toute la conception : mieux vaut une plateforme qui reconnaît ses limites qu'une plateforme qui affirme avec aplomb des réponses fausses.
+
+\section{Conclusion}\label{sec:ch3-conclusion}
+
+Ce chapitre a montré comment AIDEN passe de l'épure au logiciel fonctionnel. Nous avons décrit l'environnement de travail, puis le moteur de la plateforme : des modèles de langage locaux affectés chacun à leur profil de tâche, encadrés par un pipeline \ac{RAG} hybride qui les ancre dans des connaissances fiables. Nous avons ensuite parcouru les neuf agents, de l'analyse du dépôt jusqu'à l'audit de sécurité, en passant par la génération d'artefacts, le déploiement sur K3s et l'auto-réparation. Nous avons enfin détaillé le backend, la sécurité Zero Trust, les interfaces et la démarche de tests.
+
+Un fil conducteur relie tous ces choix : la fiabilité et la maîtrise. Modèles locaux pour la confidentialité, sortie JSON forcée et RAG pour limiter les hallucinations, validation humaine pour les actions critiques, audit systématique des livrables. Le chapitre suivant confronte cette réalisation à l'épreuve des faits : il présente les résultats obtenus, les tests menés et une évaluation critique de la solution.

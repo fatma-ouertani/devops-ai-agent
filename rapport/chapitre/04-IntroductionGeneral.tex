@@ -1,0 +1,38 @@
+\chapter*{INTRODUCTION GÉNÉRALE}
+\markboth{\MakeUppercase{INTRODUCTION GÉNÉRALE}}{}
+\addcontentsline{toc}{chapter}{INTRODUCTION GÉNÉRALE}
+\adjustmtc
+\thispagestyle{MyStyle}
+
+\section*{Contexte général}\label{intro:contexte}
+
+Le développement logiciel a changé de rythme. Sous la bannière du \textit{DevOps}, les entreprises cherchent à livrer leurs applications toujours plus vite, sans jamais sacrifier la fiabilité de leurs systèmes. Cette exigence a fait naître tout un écosystème d'outils d'automatisation, aujourd'hui incontournables. Pourtant, malgré ces avancées, une part importante du travail reste entre les mains d'ingénieurs qui écrivent, configurent et maintiennent chaque brique à la main.
+
+En parallèle, l'intelligence artificielle a franchi un cap. Les grands modèles de langage et les agents autonomes qui s'appuient sur eux savent désormais comprendre une demande formulée en langage courant et produire des artefacts techniques. C'est précisément à la rencontre de ces deux mondes, le DevOps et l'IA, que se situe ce projet de fin d'études, réalisé au sein de la \textit{Talan Innovation Factory}, un environnement dédié à l'exploration de technologies émergentes.
+
+\section*{Problématique}\label{intro:problematique}
+
+Le constat de départ est simple. Les outils DevOps actuels sont fiables, mais purement exécutifs : ils appliquent des instructions écrites par des humains, sans comprendre le projet qu'ils traitent. Les assistants d'IA, de leur côté, se limitent souvent à l'écriture de code ou restent des solutions généralistes, fermées et hébergées dans le cloud, ce qui pose la question sensible de la confidentialité pour une entreprise. Aucun outil ne réunit, sous un même toit, la compréhension du langage naturel, la génération complète des artefacts, l'audit de sécurité et la garantie que le code ne quitte jamais l'infrastructure.
+
+La problématique qui a guidé ce travail peut donc se formuler ainsi : \textbf{comment automatiser la chaîne DevOps de bout en bout, à partir d'un simple besoin exprimé en langage naturel, tout en garantissant la confidentialité du code et en gardant l'humain maître des décisions critiques ?}
+
+\section*{Objectifs}\label{intro:objectifs}
+
+Pour répondre à cette question, nous proposons une plateforme multi-agents, baptisée \ac{AIDEN}. Son objectif principal est d'automatiser la chaîne DevOps de bout en bout à partir d'une intention exprimée en langage naturel. Cet objectif se décline en plusieurs objectifs plus concrets :
+
+\begin{itemize}
+    \item analyser un dépôt de code et en déduire la pile technologique ainsi que l'état des artefacts existants ;
+    \item interpréter l'intention de l'utilisateur et planifier les tâches nécessaires ;
+    \item générer l'infrastructure, les pipelines et les manifestes, puis déployer sur un cluster Kubernetes ;
+    \item auditer la sécurité du code et des configurations ;
+    \item détecter et corriger automatiquement les défaillances ;
+    \item exécuter les modèles de langage en local, afin de préserver la confidentialité des données.
+\end{itemize}
+
+\section*{Méthodologie}\label{intro:methodologie}
+
+La conduite du projet a suivi une démarche itérative, structurée par la méthode \textit{Kanban}, qui permet d'ajuster les priorités au fil de l'avancement. Le travail a débuté par un bootcamp d'intégration à l'intersection de l'intelligence artificielle et de la cybersécurité, avant de se poursuivre par les phases classiques d'analyse, de conception, d'implémentation et de validation. Cette dernière s'est appuyée sur une stratégie de tests à plusieurs niveaux, combinant vérification de la logique déterministe, évaluation de la qualité des modèles et scénarios de déploiement réels.
+
+\section*{Plan du rapport}\label{intro:plan}
+
+Ce rapport s'organise en quatre chapitres. Le \textbf{premier chapitre} pose le contexte et l'état de l'art : il présente d'abord l'organisation d'accueil, puis dresse une étude de l'existant dont les limites font émerger la problématique, avant d'introduire la solution proposée, \ac{AIDEN}, et la méthodologie de travail. Le \textbf{deuxième chapitre} est consacré à l'analyse des besoins et à la conception : acteurs, besoins fonctionnels et non fonctionnels, cas d'utilisation et architecture du système. Le \textbf{troisième chapitre} détaille l'implémentation, des modèles de langage locaux jusqu'aux interfaces, en passant par les agents et le déploiement. Le \textbf{quatrième chapitre}, enfin, présente la démarche de tests, de validation et d'évaluation qui confirme que les objectifs ont été atteints. Une conclusion générale referme le rapport et ouvre sur des perspectives.

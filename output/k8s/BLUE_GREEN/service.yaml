@@ -1,26 +1,26 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: fastapi-app-svc
+  name: bakerydemo-svc
   namespace: aida-staging
   labels:
-    app: fastapi-app
+    app: bakerydemo
     managed-by: aida
   annotations:
     aida.io/current-version: "blue"
     aida.io/switch-to-green: >
-      kubectl patch svc fastapi-app-svc
+      kubectl patch svc bakerydemo-svc
       -p '{"spec":{"selector":{"version":"green"}}}'
     aida.io/rollback-to-blue: >
-      kubectl patch svc fastapi-app-svc
+      kubectl patch svc bakerydemo-svc
       -p '{"spec":{"selector":{"version":"blue"}}}'
 spec:
   selector:
-    app: fastapi-app
+    app: bakerydemo
     version: blue
   ports:
   - name: http
     port: 80
-    targetPort: 5000
+    targetPort: 8000
     protocol: TCP
-  type: ClusterIP
+  type: NodePort

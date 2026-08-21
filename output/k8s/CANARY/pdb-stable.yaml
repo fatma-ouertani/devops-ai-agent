@@ -1,11 +1,11 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: flask-app-stable-pdb
+  name: bakerydemo-stable-pdb
   namespace: aida-staging
 spec:
-  minAvailable: "50%"
+  maxUnavailable: 1
   selector:
     matchLabels:
-      app: flask-app
+      app: bakerydemo
       track: stable

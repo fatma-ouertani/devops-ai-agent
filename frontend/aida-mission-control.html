@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AIDA // Mission Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:       #0a0908;
+      --bg2:      #111009;
+      --bg3:      #1a1714;
+      --bg4:      #221f19;
+      --amber:    #ffb547;
+      --amber-lo: rgba(255,181,71,.12);
+      --red:      #ff4b3a;
+      --red-lo:   rgba(255,75,58,.12);
+      --green:    #3dff6b;
+      --green-lo: rgba(61,255,107,.10);
+      --blue:     #47b8ff;
+      --blue-lo:  rgba(71,184,255,.10);
+      --orange:   #ff9900;
+      --text:     #e8dcc8;
+      --text-dim: #7a6d5a;
+      --border:   #231f18;
+      --mono:     'JetBrains Mono', monospace;
+      --sans:     'Space Grotesk', sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      display: flex;
+      flex-direction: column;
+    }
+
+    ::-webkit-scrollbar            { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track      { background: transparent; }
+    ::-webkit-scrollbar-thumb      { background: var(--border); border-radius: 2px; }
+    ::-webkit-scrollbar-thumb:hover{ background: #3a342a; }
+
+    /* ─── TOP BAR ───────────────────────────────────────────── */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 0 18px;
+      height: 50px;
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .brand {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--amber);
+      letter-spacing: 3px;
+      white-space: nowrap;
+    }
+
+    .tb-sep { width: 1px; height: 22px; background: var(--border); flex-shrink: 0; }
+    .tb-spacer { flex: 1; }
+
+    #deploy-badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+
+    .status-pill {
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 20px;
+      letter-spacing: 1.5px;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      white-space: nowrap;
+      transition: all .3s;
+    }
+    .status-pill.running  { border-color: var(--amber);  color: var(--amber);  animation: blink 1.1s infinite; }
+    .status-pill.success  { border-color: var(--green);  color: var(--green); }
+    .status-pill.error    { border-color: var(--red);    color: var(--red); }
+    .status-pill.waiting  { border-color: var(--blue);   color: var(--blue);  animation: blink 1.4s infinite; }
+    .status-pill.rejected { border-color: var(--red);    color: var(--red); }
+
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+
+    .tb-control {
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 5px 9px;
+      border-radius: 3px;
+      outline: none;
+      transition: border-color .2s;
+    }
+    .tb-control:focus { border-color: var(--amber); }
+    #tb-repo { width: 256px; }
+
+    /* ─── PROGRESS BAR ──────────────────────────────────────── */
+    .prog-wrap {
+      height: 2px;
+      background: var(--border);
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .prog-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--amber), #ffd080);
+      transition: width .5s ease;
+    }
+    .prog-fill.indeterminate {
+      width: 35%;
+      animation: prog-slide 1.4s ease-in-out infinite;
+    }
+    @keyframes prog-slide {
+      0%   { transform: translateX(-100%); }
+      100% { transform: translateX(400%); }
+    }
+
+    /* ─── MAIN GRID ─────────────────────────────────────────── */
+    .grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 300px 1fr 340px;
+      overflow: hidden;
+    }
+
+    .col {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-right: 1px solid var(--border);
+    }
+    .col:last-child { border-right: none; }
+
+    /* ─── SECTION HEADERS ───────────────────────────────────── */
+    .sec-hdr {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .sec-label {
+      font-family: var(--mono);
+      font-size: 8.5px;
+      letter-spacing: 2.5px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+    }
+
+    .sec-badge {
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--text-dim);
+    }
+
+    .sec-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 14px;
+    }
+
+    /* ─── REPO DETECTION ────────────────────────────────────── */
+    .det-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 4px 10px;
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+    .det-key { color: var(--text-dim); }
+    .det-val { color: var(--amber); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ─── INTENT SCORES ─────────────────────────────────────── */
+    .score-rows { display: flex; flex-direction: column; gap: 9px; }
+
+    .score-row { display: flex; align-items: center; gap: 8px; }
+
+    .score-key {
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--text-dim);
+      width: 72px;
+      flex-shrink: 0;
+    }
+    .score-track {
+      flex: 1;
+      height: 3px;
+      background: var(--bg4);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .score-bar {
+      height: 100%;
+      border-radius: 2px;
+      width: 0%;
+      transition: width .9s ease;
+    }
+    .score-bar.risk       { background: var(--red); }
+    .score-bar.urgency    { background: var(--orange); }
+    .score-bar.cost       { background: var(--blue); }
+    .score-bar.compliance { background: var(--green); }
+
+    .score-num {
+      font-family: var(--mono);
+      font-size: 10px;
+      width: 28px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .score-num.risk       { color: var(--red); }
+    .score-num.urgency    { color: var(--orange); }
+    .score-num.cost       { color: var(--blue); }
+    .score-num.compliance { color: var(--green); }
+
+    /* ─── PIPELINE ───────────────────────────────────────────── */
+    .pipe-list { display: flex; flex-direction: column; }
+
+    .pipe-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid #181510;
+    }
+    .pipe-row:last-child { border-bottom: none; }
+
+    .pipe-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1.5px solid var(--text-dim);
+      flex-shrink: 0;
+      transition: all .3s;
+    }
+    .pipe-row.running .pipe-dot {
+      border-color: var(--amber);
+      background: var(--amber);
+      box-shadow: 0 0 6px var(--amber);
+      animation: pulse-dot 1s infinite;
+    }
+    .pipe-row.done    .pipe-dot { border-color: var(--green);  background: var(--green);  box-shadow: none; animation: none; }
+    .pipe-row.failed  .pipe-dot { border-color: var(--red);    background: var(--red);    box-shadow: none; animation: none; }
+    .pipe-row.waiting .pipe-dot { border-color: var(--blue);   background: var(--blue);   animation: pulse-dot 1.4s infinite; }
+
+    @keyframes pulse-dot { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    .pipe-info { flex: 1; min-width: 0; }
+    .pipe-name { font-family: var(--mono); font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pipe-id   { font-family: var(--mono); font-size: 9px; color: var(--text-dim); }
+
+    .pipe-tag {
+      font-family: var(--mono);
+      font-size: 9px;
+      white-space: nowrap;
+      color: var(--text-dim);
+    }
+    .pipe-row.running .pipe-tag { color: var(--amber); }
+    .pipe-row.done    .pipe-tag { color: var(--green); }
+    .pipe-row.failed  .pipe-tag { color: var(--red); }
+    .pipe-row.waiting .pipe-tag { color: var(--blue); }
+
+    /* ─── MEMORY MATCHES ────────────────────────────────────── */
+    .mem-list { display: flex; flex-direction: column; gap: 6px; }
+
+    .mem-card {
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 7px 10px;
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+    .mem-id   { color: var(--amber); font-weight: 700; }
+    .mem-sep  { color: var(--text-dim); margin: 0 4px; }
+    .mem-strat{ color: var(--text); }
+    .mem-stat { color: var(--text-dim); }
+
+    .placeholder {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      text-align: center;
+      padding: 16px 0;
+    }
+
+    /* ─── CENTER — STRATEGY ─────────────────────────────────── */
+    .strat-hdr {
+      padding: 11px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+      background: var(--bg2);
+    }
+
+    .strat-badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      padding: 4px 12px;
+      border: 1.5px solid var(--border);
+      color: var(--text-dim);
+      border-radius: 3px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      transition: all .3s;
+    }
+    .strat-badge.live {
+      border-color: var(--amber);
+      color: var(--amber);
+      background: var(--amber-lo);
+    }
+
+    .strat-reason {
+      font-size: 12px;
+      color: var(--text-dim);
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ─── CENTER — NARRATIVE ────────────────────────────────── */
+    .narrative-wrap {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 20px;
+    }
+
+    .narrative {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.75;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* ─── CENTER — HITL GATE ────────────────────────────────── */
+    .hitl-wrap         { padding: 0 18px 16px; flex-shrink: 0; }
+    .hitl-wrap.hidden  { display: none; }
+
+    .hitl-box {
+      background: #180f00;
+      border: 1.5px solid var(--amber);
+      border-radius: 6px;
+      padding: 14px 18px;
+    }
+
+    .hitl-title {
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 2px;
+      color: var(--amber);
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    .hitl-prompt {
+      font-size: 13px;
+      color: var(--text);
+      margin-bottom: 12px;
+      line-height: 1.5;
+    }
+
+    .hitl-btns { display: flex; gap: 10px; }
+
+    .btn-approve, .btn-reject {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      padding: 7px 18px;
+      border-radius: 3px;
+      border: 1.5px solid;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: all .18s;
+    }
+    .btn-approve { border-color: var(--green); color: var(--green); background: transparent; }
+    .btn-approve:hover { background: var(--green); color: #000; }
+    .btn-reject  { border-color: var(--red);   color: var(--red);   background: transparent; }
+    .btn-reject:hover  { background: var(--red); color: #fff; }
+
+    /* ─── CENTER — FILES ────────────────────────────────────── */
+    .files-wrap        { padding: 0 18px 14px; flex-shrink: 0; }
+    .files-wrap.hidden { display: none; }
+
+    .files-box {
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 10px 14px;
+    }
+
+    .files-title {
+      font-family: var(--mono);
+      font-size: 8.5px;
+      letter-spacing: 2px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      margin-bottom: 7px;
+    }
+
+    .file-item {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--green);
+      padding: 2px 0;
+    }
+    .file-item::before { content: '+ '; color: var(--text-dim); }
+
+    /* ─── CENTER — COMPOSER ─────────────────────────────────── */
+    .composer {
+      border-top: 1px solid var(--border);
+      padding: 12px 18px;
+      flex-shrink: 0;
+      background: var(--bg2);
+    }
+
+    .c-input {
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 7px 11px;
+      border-radius: 3px;
+      outline: none;
+      width: 100%;
+      margin-bottom: 8px;
+      transition: border-color .2s;
+    }
+    .c-input:focus { border-color: var(--amber); }
+    .c-input::placeholder { color: var(--text-dim); }
+
+    .composer-msg { display: flex; gap: 8px; }
+
+    #c-msg {
+      flex: 1;
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      padding: 9px 12px;
+      border-radius: 3px;
+      resize: none;
+      height: 62px;
+      outline: none;
+      line-height: 1.55;
+      transition: border-color .2s;
+    }
+    #c-msg:focus { border-color: var(--amber); }
+    #c-msg::placeholder { color: var(--text-dim); }
+
+    .btn-exec {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      padding: 0 22px;
+      background: var(--amber);
+      border: none;
+      color: #0a0908;
+      border-radius: 3px;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: all .18s;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .btn-exec:hover:not(:disabled) { background: #ffd080; }
+    .btn-exec:disabled { opacity: .38; cursor: not-allowed; }
+
+    .composer-hint {
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--text-dim);
+      margin-top: 6px;
+    }
+
+    /* ─── RIGHT — LOG FEED ──────────────────────────────────── */
+    .log-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .log-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 12px;
+    }
+
+    .log-entry {
+      display: flex;
+      gap: 7px;
+      padding: 3px 0;
+      border-bottom: 1px solid #141209;
+      font-family: var(--mono);
+      font-size: 10px;
+      line-height: 1.4;
+    }
+    .log-time  { color: var(--text-dim); flex-shrink: 0; }
+    .log-src   { color: var(--amber);    width: 30px; flex-shrink: 0; overflow: hidden; }
+    .log-msg   { color: var(--text);     flex: 1; word-break: break-word; }
+    .log-entry.err  .log-msg { color: var(--red); }
+    .log-entry.warn .log-msg { color: var(--orange); }
+    .log-entry.ok   .log-msg { color: var(--green); }
+    .log-entry.sys  .log-src { color: var(--text-dim); }
+    .log-entry.sys  .log-msg { color: var(--text-dim); }
+
+    /* ─── RIGHT — TELEMETRY ─────────────────────────────────── */
+    .tele-section {
+      padding: 12px;
+      flex-shrink: 0;
+      background: var(--bg2);
+      border-top: 1px solid var(--border);
+    }
+
+    .tele-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .tele-card {
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 9px 11px;
+      transition: border-color .3s, background .3s;
+    }
+    .tele-card.alert { border-color: var(--red);    background: var(--red-lo); }
+    .tele-card.warn  { border-color: var(--orange); }
+    .tele-card.ok    { border-color: var(--green);  background: var(--green-lo); }
+
+    .tele-label {
+      font-family: var(--mono);
+      font-size: 8px;
+      letter-spacing: 1.5px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .tele-val {
+      font-family: var(--mono);
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .tele-card.alert .tele-val { color: var(--red); }
+    .tele-card.warn  .tele-val { color: var(--orange); }
+    .tele-card.ok    .tele-val { color: var(--green); }
+
+    .tele-unit {
+      font-size: 10px;
+      color: var(--text-dim);
+      margin-left: 2px;
+      font-weight: 400;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+<!-- ═══ TOP BAR ═══════════════════════════════════════════════ -->
+<header class="topbar">
+  <div class="brand">AIDA&nbsp;//&nbsp;MISSION CONTROL</div>
+  <div class="tb-sep"></div>
+  <div id="deploy-badge">ID:&nbsp;—</div>
+  <div class="tb-sep"></div>
+  <div id="status-pill" class="status-pill">STANDBY</div>
+  <div class="tb-spacer"></div>
+  <input id="tb-repo" class="tb-control" placeholder="https://github.com/org/repo" />
+  <select id="tb-env" class="tb-control">
+    <option value="staging">STAGING</option>
+    <option value="production">PRODUCTION</option>
+  </select>
+</header>
+
+<!-- ═══ PROGRESS BAR ══════════════════════════════════════════ -->
+<div class="prog-wrap">
+  <div id="prog-fill" class="prog-fill"></div>
+</div>
+
+<!-- ═══ 3-COLUMN GRID ══════════════════════════════════════════ -->
+<div class="grid">
+
+  <!-- ─── COL LEFT ─────────────────────────────────────────── -->
+  <aside class="col">
+
+    <!-- Repo Detection -->
+    <div class="sec-hdr">
+      <span class="sec-label">Repo Detected</span>
+    </div>
+    <div style="padding:10px 14px;border-bottom:1px solid var(--border);flex-shrink:0;">
+      <div class="det-grid">
+        <span class="det-key">framework</span><span class="det-val" id="det-fw">—</span>
+        <span class="det-key">language</span> <span class="det-val" id="det-lang">—</span>
+        <span class="det-key">files</span>    <span class="det-val" id="det-files">—</span>
+        <span class="det-key">env</span>      <span class="det-val" id="det-env">—</span>
+      </div>
+    </div>
+
+    <!-- Intent Scores -->
+    <div class="sec-hdr">
+      <span class="sec-label">Intent Scores</span>
+    </div>
+    <div style="padding:12px 14px;border-bottom:1px solid var(--border);flex-shrink:0;">
+      <div class="score-rows">
+        <div class="score-row">
+          <span class="score-key">Risk</span>
+          <div class="score-track"><div class="score-bar risk" id="sb-risk"></div></div>
+          <span class="score-num risk" id="sn-risk">—</span>
+        </div>
+        <div class="score-row">
+          <span class="score-key">Urgency</span>
+          <div class="score-track"><div class="score-bar urgency" id="sb-urgency"></div></div>
+          <span class="score-num urgency" id="sn-urgency">—</span>
+        </div>
+        <div class="score-row">
+          <span class="score-key">Cost</span>
+          <div class="score-track"><div class="score-bar cost" id="sb-cost"></div></div>
+          <span class="score-num cost" id="sn-cost">—</span>
+        </div>
+        <div class="score-row">
+          <span class="score-key">Compliance</span>
+          <div class="score-track"><div class="score-bar compliance" id="sb-compliance"></div></div>
+          <span class="score-num compliance" id="sn-compliance">—</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pipeline Steps -->
+    <div class="sec-hdr">
+      <span class="sec-label">Pipeline</span>
+    </div>
+    <div class="sec-body" style="border-bottom:1px solid var(--border);">
+      <div class="pipe-list" id="pipe-list"></div>
+    </div>
+
+    <!-- Memory Matches -->
+    <div class="sec-hdr">
+      <span class="sec-label">Memory Match</span>
+      <span class="sec-badge" id="mem-count">0</span>
+    </div>
+    <div class="sec-body">
+      <div class="mem-list" id="mem-list">
+        <div class="placeholder">Aucun épisode similaire</div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ─── COL CENTER ────────────────────────────────────────── -->
+  <section class="col">
+
+    <!-- Strategy header -->
+    <div class="strat-hdr">
+      <div class="strat-badge" id="strat-badge">STRATEGY: —</div>
+      <div class="strat-reason" id="strat-reason"></div>
+    </div>
+
+    <!-- Narrative output -->
+    <div class="narrative-wrap" id="narrative-wrap">
+      <pre class="narrative" id="narrative">Système AIDA prêt.
+
+Entrez votre instruction DevOps ci-dessous et cliquez EXECUTE.
+
+Exemple :
+  "Déployez mon application Flask sur staging avec rolling update"
+  "Analyse et sécurise le pipeline CI/CD du repo GitHub"
+  "Génère les manifests Kubernetes pour mon service Node.js"
+</pre>
+    </div>
+
+    <!-- HITL Gate -->
+    <div class="hitl-wrap hidden" id="hitl-wrap">
+      <div class="hitl-box">
+        <div class="hitl-title">⚡ APPROVAL REQUIRED — HUMAN IN THE LOOP</div>
+        <div class="hitl-prompt" id="hitl-prompt">En attente de confirmation...</div>
+        <div class="hitl-btns">
+          <button class="btn-approve" id="btn-approve">✓ APPROVE</button>
+          <button class="btn-reject"  id="btn-reject">✕ REJECT</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Files Generated -->
+    <div class="files-wrap hidden" id="files-wrap">
+      <div class="files-box">
+        <div class="files-title">Files Generated</div>
+        <div id="files-list"></div>
+      </div>
+    </div>
+
+    <!-- Composer -->
+    <div class="composer">
+      <input id="c-repo" class="c-input" placeholder="https://github.com/org/repo  (optionnel)" />
+      <div class="composer-msg">
+        <textarea id="c-msg" placeholder="Instruction DevOps : Déployez mon application Flask sur staging avec une stratégie rolling update..."></textarea>
+        <button class="btn-exec" id="btn-exec">EXECUTE</button>
+      </div>
+      <div class="composer-hint">Ctrl+Enter pour envoyer · Approve requis avant exécution des agents</div>
+    </div>
+
+  </section>
+
+  <!-- ─── COL RIGHT ─────────────────────────────────────────── -->
+  <aside class="col">
+
+    <!-- Log Feed -->
+    <div class="log-section">
+      <div class="sec-hdr">
+        <span class="sec-label">Live Logs</span>
+        <span class="sec-badge" id="log-count">0</span>
+      </div>
+      <div class="log-body" id="log-body"></div>
+    </div>
+
+    <!-- Telemetry -->
+    <div class="tele-section">
+      <div class="sec-label" style="margin-bottom:8px;">Telemetry</div>
+      <div class="tele-grid">
+        <div class="tele-card" id="tc-error">
+          <div class="tele-label">Error Rate</div>
+          <div class="tele-val">—<span class="tele-unit">%</span></div>
+        </div>
+        <div class="tele-card" id="tc-latency">
+          <div class="tele-label">Latency P95</div>
+          <div class="tele-val">—<span class="tele-unit">ms</span></div>
+        </div>
+        <div class="tele-card" id="tc-cpu">
+          <div class="tele-label">CPU</div>
+          <div class="tele-val">—<span class="tele-unit">%</span></div>
+        </div>
+        <div class="tele-card" id="tc-mem">
+          <div class="tele-label">Memory</div>
+          <div class="tele-val">—<span class="tele-unit">%</span></div>
+        </div>
+      </div>
+    </div>
+
+  </aside>
+
+</div><!-- /grid -->
+
+<script>
+// ─── AGENTS ──────────────────────────────────────────────────────────────────
+const AGENTS = [
+  { id: 'A1', name: 'Planner' },
+  { id: 'A2', name: 'Terraform IaC' },
+  { id: 'A3', name: 'CI/CD Pipeline' },
+  { id: 'A4', name: 'Kubernetes Deploy' },
+  { id: 'A5', name: 'Monitoring' },
+  { id: 'A6', name: 'Incident Debugger' },
+  { id: 'A7', name: 'Feedback & Learning' },
+];
+
+// ─── STATE ───────────────────────────────────────────────────────────────────
+let pendingReq   = null;
+let isStreaming  = false;
+let logN         = 0;
+let narrativeBuf = '';
+
+// ─── DOM ─────────────────────────────────────────────────────────────────────
+const g = id => document.getElementById(id);
+
+const elDeploy   = g('deploy-badge');
+const elStatus   = g('status-pill');
+const elProg     = g('prog-fill');
+const elStrat    = g('strat-badge');
+const elReason   = g('strat-reason');
+const elNarr     = g('narrative');
+const elNarrWrap = g('narrative-wrap');
+const elHitlWrap = g('hitl-wrap');
+const elHitlPmt  = g('hitl-prompt');
+const elApprove  = g('btn-approve');
+const elReject   = g('btn-reject');
+const elFiles    = g('files-wrap');
+const elFileList = g('files-list');
+const elLogBody  = g('log-body');
+const elLogCount = g('log-count');
+const elPipeList = g('pipe-list');
+const elMemList  = g('mem-list');
+const elMemCount = g('mem-count');
+const elBtnExec  = g('btn-exec');
+const elMsg      = g('c-msg');
+const elRepo     = g('c-repo');
+const elTbRepo   = g('tb-repo');
+const elTbEnv    = g('tb-env');
+
+// ─── PIPELINE ────────────────────────────────────────────────────────────────
+function initPipeline() {
+  elPipeList.innerHTML = '';
+  for (const ag of AGENTS) {
+    const row = document.createElement('div');
+    row.className = 'pipe-row';
+    row.id = 'pipe-' + ag.id;
+    row.innerHTML =
+      `<div class="pipe-dot"></div>` +
+      `<div class="pipe-info"><div class="pipe-name">${ag.name}</div><div class="pipe-id">${ag.id}</div></div>` +
+      `<div class="pipe-tag" id="ptag-${ag.id}">pending</div>`;
+    elPipeList.appendChild(row);
+  }
+}
+
+const PIPE_LABELS = { pending:'pending', running:'running…', done:'done ✓', failed:'failed ✗', waiting:'waiting' };
+
+function setPipe(id, state) {
+  const row = g('pipe-' + id);
+  if (!row) return;
+  row.className = 'pipe-row ' + state;
+  const tag = g('ptag-' + id);
+  if (tag) tag.textContent = PIPE_LABELS[state] || state;
+}
+
+// ─── SCORES ──────────────────────────────────────────────────────────────────
+function setScore(key, val) {
+  const pct = Math.min(100, Math.max(0, Number(val) || 0));
+  const bar = g('sb-' + key);
+  const num = g('sn-' + key);
+  if (bar) bar.style.width = pct + '%';
+  if (num) num.textContent = pct;
+}
+
+// ─── LOG ─────────────────────────────────────────────────────────────────────
+function addLog(src, msg, cls) {
+  logN++;
+  elLogCount.textContent = logN;
+  const t = new Date().toTimeString().slice(0, 8);
+  const el = document.createElement('div');
+  el.className = 'log-entry ' + (cls || '');
+  el.innerHTML =
+    `<span class="log-time">${t}</span>` +
+    `<span class="log-src">${esc(src)}</span>` +
+    `<span class="log-msg">${esc(msg)}</span>`;
+  elLogBody.appendChild(el);
+  elLogBody.scrollTop = elLogBody.scrollHeight;
+  if (elLogBody.children.length > 300) elLogBody.removeChild(elLogBody.firstChild);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ─── NARRATIVE ───────────────────────────────────────────────────────────────
+function writeNarr(text) {
+  narrativeBuf += text;
+  elNarr.textContent = narrativeBuf;
+  elNarrWrap.scrollTop = elNarrWrap.scrollHeight;
+}
+
+function writeLine(line) { writeNarr('\n' + line); }
+
+// ─── STATUS / PROGRESS ───────────────────────────────────────────────────────
+function setStatus(state, label) {
+  elStatus.className = 'status-pill ' + (state || '');
+  elStatus.textContent = label;
+}
+
+function progStart() {
+  elProg.classList.add('indeterminate');
+  elProg.style.width = '';
+}
+
+function progDone() {
+  elProg.classList.remove('indeterminate');
+  elProg.style.width = '100%';
+  setTimeout(() => { elProg.style.width = '0%'; }, 1600);
+}
+
+// ─── TELEMETRY ───────────────────────────────────────────────────────────────
+function setMetric(cardId, value, unit, cls) {
+  const card = g(cardId);
+  if (!card) return;
+  card.className = 'tele-card ' + (cls || '');
+  const vEl = card.querySelector('.tele-val');
+  if (vEl) vEl.innerHTML = `${esc(String(value))}<span class="tele-unit">${unit}</span>`;
+}
+
+// ─── RESET ───────────────────────────────────────────────────────────────────
+function resetUI() {
+  AGENTS.forEach(a => setPipe(a.id, 'pending'));
+  ['risk','urgency','cost','compliance'].forEach(k => {
+    const b = g('sb-'+k); const n = g('sn-'+k);
+    if (b) b.style.width = '0%';
+    if (n) n.textContent = '—';
+  });
+  narrativeBuf = '';
+  elNarr.textContent = '';
+  elStrat.textContent = 'STRATEGY: —';
+  elStrat.className = 'strat-badge';
+  elReason.textContent = '';
+  elHitlWrap.classList.add('hidden');
+  elFiles.classList.add('hidden');
+  elFileList.innerHTML = '';
+  elMemList.innerHTML = '<div class="placeholder">Aucun épisode similaire</div>';
+  elMemCount.textContent = '0';
+  elDeploy.textContent = 'ID: —';
+  ['det-fw','det-lang','det-files','det-env'].forEach(id => {
+    const el = g(id); if (el) el.textContent = '—';
+  });
+  elLogBody.innerHTML = '';
+  logN = 0;
+  elLogCount.textContent = '0';
+  ['tc-error','tc-latency','tc-cpu','tc-mem'].forEach(id => {
+    const c = g(id);
+    if (c) { c.className = 'tele-card'; c.querySelector('.tele-val').innerHTML = '—'; }
+  });
+  setStatus('', 'STANDBY');
+  elProg.classList.remove('indeterminate');
+  elProg.style.width = '0%';
+}
+
+// ─── SSE STREAM ──────────────────────────────────────────────────────────────
+async function startStream(payload) {
+  if (isStreaming) return;
+  isStreaming = true;
+  elBtnExec.disabled = true;
+  elBtnExec.textContent = 'STREAMING…';
+  progStart();
+
+  try {
+    const resp = await fetch('/api/v1/chat/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer dev-token',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => resp.statusText);
+      throw new Error(`HTTP ${resp.status}: ${txt}`);
+    }
+
+    const reader  = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf  = '';
+    let evtT = null;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+
+      for (const line of lines) {
+        if (line.startsWith('event: '))     { evtT = line.slice(7).trim(); }
+        else if (line.startsWith('data: ')) {
+          try {
+            const d = JSON.parse(line.slice(6));
+            handleSSE(evtT || d.type, d);
+          } catch(e) { console.warn('SSE parse', e, line); }
+          evtT = null;
+        }
+      }
+    }
+
+  } catch (err) {
+    console.error(err);
+    addLog('ERR', err.message, 'err');
+    setStatus('error', 'ERROR');
+    writeLine('\n❌ Erreur: ' + err.message);
+  } finally {
+    isStreaming = false;
+    elBtnExec.disabled = false;
+    elBtnExec.textContent = 'EXECUTE';
+    progDone();
+  }
+}
+
+// ─── EVENT HANDLER ───────────────────────────────────────────────────────────
+function handleSSE(type, d) {
+  switch (type) {
+
+    case 'repo_analyzed':
+      g('det-fw').textContent    = d.framework   || '—';
+      g('det-lang').textContent  = d.language    || '—';
+      g('det-files').textContent = d.files_count != null ? d.files_count : '—';
+      g('det-env').textContent   = d.environment || '—';
+      addLog('A0', `Repo analysé — ${d.framework||'?'} · ${d.language||'?'}`);
+      writeLine(`📦 Repo analysé — Framework: ${d.framework||'?'}, Language: ${d.language||'?'}`);
+      break;
+
+    case 'intent_analysis':
+      setScore('risk',       d.risk       ?? 0);
+      setScore('urgency',    d.urgency    ?? 0);
+      setScore('cost',       d.cost       ?? 0);
+      setScore('compliance', d.compliance ?? 0);
+      addLog('IC', `Risk:${d.risk} Urgency:${d.urgency} Cost:${d.cost} Compliance:${d.compliance}`);
+      if (d.explanation) writeLine(`🧠 ${d.explanation}`);
+      break;
+
+    case 'memory_match': {
+      const eps = d.episodes || [];
+      elMemCount.textContent = eps.length;
+      if (eps.length === 0) {
+        elMemList.innerHTML = '<div class="placeholder">Aucun épisode similaire</div>';
+      } else {
+        elMemList.innerHTML = eps.map(ep =>
+          `<div class="mem-card">` +
+          `<span class="mem-id">${esc(ep.id||'?')}</span>` +
+          `<span class="mem-sep">·</span>` +
+          `<span class="mem-strat">${esc(ep.strategy||'?')}</span>` +
+          `<span class="mem-sep">·</span>` +
+          `<span class="mem-stat">${esc(ep.status||'?')}</span>` +
+          `</div>`
+        ).join('');
+        addLog('MEM', `${eps.length} épisode(s) similaire(s)`);
+      }
+      break;
+    }
+
+    case 'strategy_recommended':
+      elStrat.textContent  = `STRATEGY: ${d.strategy||'—'}`;
+      elStrat.className    = 'strat-badge live';
+      elReason.textContent = d.reason || '';
+      addLog('IC', `Stratégie: ${d.strategy||'?'}${d.alternative?' (alt: '+d.alternative+')':''}`);
+      writeLine(`⚡ Stratégie recommandée: ${d.strategy||'?'}`);
+      if (d.reason) writeLine(`   ${d.reason}`);
+      break;
+
+    case 'approval_required':
+      if (pendingReq && d.deployment_id) pendingReq._deployId = d.deployment_id;
+      elHitlPmt.textContent = d.prompt || `Confirmer la stratégie ${d.strategy||'?'} ?`;
+      elHitlWrap.classList.remove('hidden');
+      setStatus('waiting', 'AWAITING APPROVAL');
+      addLog('HITL', 'Approbation requise', 'warn');
+      writeLine('\n🔐 En attente de validation humaine...');
+      break;
+
+    case 'agent_start':
+      setPipe(d.agent, 'running');
+      addLog(d.agent, `Démarrage — ${d.name||d.agent}`);
+      writeLine(`▶ ${d.agent} ${d.name||''} — démarré`);
+      break;
+
+    case 'agent_log':
+      addLog(d.agent, d.message || '', d.level === 'error' ? 'err' : '');
+      break;
+
+    case 'agent_complete': {
+      const ok = d.status === 'success';
+      setPipe(d.agent, ok ? 'done' : 'failed');
+      addLog(d.agent, d.message || (ok ? 'Terminé' : 'Échoué'), ok ? 'ok' : 'err');
+      writeLine(`${ok?'✓':'✗'} ${d.agent}: ${d.message||(ok?'Terminé':'Échoué')}`);
+      break;
+    }
+
+    case 'token':
+      writeNarr(d.token || '');
+      break;
+
+    case 'done': {
+      setStatus('success', 'COMPLETED');
+      if (d.deployment_id) elDeploy.textContent = `ID: ${d.deployment_id}`;
+      const files = d.files_generated || [];
+      if (files.length > 0) {
+        elFiles.classList.remove('hidden');
+        elFileList.innerHTML = files.map(f => {
+          const label = typeof f === 'object' ? (f.file || JSON.stringify(f)) : f;
+          return `<div class="file-item">${esc(label)}</div>`;
+        }).join('');
+      }
+      addLog('DONE', `Terminé — ${files.length} fichier(s) généré(s)`, 'ok');
+      writeLine(`\n✅ Déploiement ${d.deployment_id||''} terminé. ${files.length} fichier(s) généré(s).`);
+      break;
+    }
+
+    case 'error':
+      setStatus('error', 'ERROR');
+      addLog('ERR', d.message || 'Erreur inconnue', 'err');
+      writeLine(`\n❌ ${d.message||'Erreur inconnue'}`);
+      break;
+  }
+}
+
+// ─── SEND ─────────────────────────────────────────────────────────────────────
+function send(confirmed) {
+  const message = elMsg.value.trim();
+  const repoUrl = elRepo.value.trim() || elTbRepo.value.trim() || null;
+  const env     = elTbEnv.value || 'staging';
+
+  if (!message) { elMsg.focus(); return; }
+  if (isStreaming) return;
+
+  resetUI();
+  setStatus('running', 'ANALYZING');
+  pendingReq = { message, repo_url: repoUrl, environment: env, confirmed: !!confirmed, session_id: null };
+  startStream(pendingReq);
+}
+
+// ─── HITL ─────────────────────────────────────────────────────────────────────
+elApprove.addEventListener('click', () => {
+  elHitlWrap.classList.add('hidden');
+  if (!pendingReq) return;
+  const req2 = { ...pendingReq, confirmed: true };
+  pendingReq = req2;
+  setStatus('running', 'EXECUTING');
+  addLog('HITL', "Approuvé par l'opérateur", 'ok');
+  writeLine('\n✓ Approuvé. Lancement des agents...\n');
+  startStream(req2);
+});
+
+elReject.addEventListener('click', () => {
+  elHitlWrap.classList.add('hidden');
+  pendingReq  = null;
+  isStreaming = false;
+  elBtnExec.disabled  = false;
+  elBtnExec.textContent = 'EXECUTE';
+  setStatus('rejected', 'REJECTED');
+  addLog('HITL', 'Déploiement rejeté', 'warn');
+  writeLine("\n✕ Déploiement rejeté par l'opérateur.");
+  progDone();
+});
+
+// ─── WIRING ───────────────────────────────────────────────────────────────────
+elBtnExec.addEventListener('click', () => send(false));
+
+elMsg.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(false); }
+});
+
+// Sync topbar repo ↔ composer repo
+elTbRepo.addEventListener('input', () => { elRepo.value = elTbRepo.value; });
+elRepo.addEventListener('input',   () => { elTbRepo.value = elRepo.value; });
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+initPipeline();
+addLog('SYS', 'AIDA Mission Control — prêt. En attente de commande.', 'sys');
+</script>
+</body>
+</html>

@@ -20,7 +20,7 @@ import json
 import structlog
 from backend.llm_factory import invoke_llm
 from backend.rag.chromadb_client import search_rag
-from backend.tools.github_mcp_tool import push_file_to_repo
+from backend.tools.github_mcp_tool import push_file_to_repo, check_repo_ownership
 
 logger = structlog.get_logger()
 
@@ -344,6 +344,54 @@ def _validate_yaml(content: str) -> tuple[bool, str]:
         return False, str(e)
 
 
+_SONARQUBE_STEP = """
+      - name: Analyse SonarQube
+        uses: SonarSource/sonarqube-scan-action@master
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+"""
+
+_REGISTRY_LOGIN_STEP = """      - name: Login GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+"""
+
+
+def _customize_pipeline(yaml_content: str, params: dict) -> str:
+    """Substitue les valeurs dynamiques dans le template."""
+    # Version Python détectée depuis le repo
+    python_version = params.get("python_version") or params.get("framework_version") or "3.11"
+    if params.get("language", "").lower() == "python":
+        yaml_content = yaml_content.replace("python-version: '3.11'", f"python-version: '{python_version}'")
+
+    # Version Node détectée depuis le repo
+    node_version = params.get("node_version") or "20"
+    yaml_content = yaml_content.replace("node-version: '20'", f"node-version: '{node_version}'")
+
+    # Remplacer le login docker echo-pipe par docker/login-action officielle
+    if "echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io" in yaml_content:
+        old_login = "          echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin\n"
+        yaml_content = yaml_content.replace(old_login, "")
+        yaml_content = yaml_content.replace(
+            "      - name: Push vers registry",
+            _REGISTRY_LOGIN_STEP + "      - name: Push vers registry"
+        )
+
+    # Injecter SonarQube si configuré
+    sonarqube_url = params.get("sonarqube_url", "")
+    if sonarqube_url and "sonar" not in yaml_content.lower():
+        yaml_content = yaml_content.replace(
+            "  build:",
+            _SONARQUBE_STEP + "  build:"
+        )
+
+    return yaml_content
+
+
 async def run(task: dict, repo_url: str = None) -> dict:
     params = task.get("params", {})
     language = params.get("language", "python")
@@ -351,6 +399,25 @@ async def run(task: dict, repo_url: str = None) -> dict:
     strategy = params.get("strategy", "ROLLING")
     environment = params.get("environment", "staging")
     deployment_id = task.get("deployment_id", "unknown")
+
+    # Inférer le framework si inconnu — depuis repo_url ou language
+    if framework in ("unknown", "", None):
+        _repo_url = (params.get("repo_url", "") or "").lower()
+        _repo_name = _repo_url.rstrip("/").rstrip(".git").split("/")[-1] if _repo_url else ""
+        if any(x in _repo_name for x in ("django", "lithium", "wagtail", "cms")):
+            framework = "django"
+        elif any(x in _repo_name for x in ("fastapi", "starlette")):
+            framework = "fastapi"
+        elif any(x in _repo_name for x in ("flask",)):
+            framework = "flask"
+        elif any(x in _repo_name for x in ("express", "node", "next", "nuxt", "nest")):
+            framework = "express"
+        elif language == "python":
+            framework = "django"
+        elif language in ("javascript", "typescript"):
+            framework = "express"
+        else:
+            framework = "flask"  # fallback universel
     # ── Lire l'instruction de l'analyseur ────────────────────────────────────
     analyzer_action = params.get("analyzer_action", "CREATE_FROM_SCRATCH")
     analyzer_issues = params.get("analyzer_issues", [])
@@ -390,14 +457,18 @@ async def run(task: dict, repo_url: str = None) -> dict:
         logger.info("a3_pipeline_kept", reason="Pipeline existant valide")
         from datetime import datetime
         timestamp_comment = f"# Updated by AIDA — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} — strategy: {strategy}\n"
-        template_key = framework if framework in PIPELINE_TEMPLATES else "generic"
+        template_key = {"javascript": "express", "js": "express", "node": "express", "nodejs": "express", "typescript": "express", "ts": "express", "next": "express", "nestjs": "express", "react": "express"}.get(framework, framework) if framework not in PIPELINE_TEMPLATES else framework
+        if template_key not in PIPELINE_TEMPLATES:
+            template_key = "generic"
         yaml_content = timestamp_comment + PIPELINE_TEMPLATES[template_key]
         action_taken = "KEPT"
 
     elif fix_only and analyzer_issues:
         # Corriger les problèmes spécifiques dans le pipeline existant
         logger.info("a3_pipeline_fixing", issues=analyzer_issues)
-        template_key = framework if framework in PIPELINE_TEMPLATES else "generic"
+        template_key = {"javascript": "express", "js": "express", "node": "express", "nodejs": "express", "typescript": "express", "ts": "express", "next": "express", "nestjs": "express", "react": "express"}.get(framework, framework) if framework not in PIPELINE_TEMPLATES else framework
+        if template_key not in PIPELINE_TEMPLATES:
+            template_key = "generic"
         yaml_content = PIPELINE_TEMPLATES[template_key]
         from datetime import datetime
         timestamp_comment = f"# Fixed by AIDA — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} — fixed: {len(analyzer_issues)} issues\n"
@@ -407,7 +478,9 @@ async def run(task: dict, repo_url: str = None) -> dict:
     elif complete_only and analyzer_missing:
         # Compléter le pipeline avec les étapes manquantes
         logger.info("a3_pipeline_completing", missing=analyzer_missing)
-        template_key = framework if framework in PIPELINE_TEMPLATES else "generic"
+        template_key = {"javascript": "express", "js": "express", "node": "express", "nodejs": "express", "typescript": "express", "ts": "express", "next": "express", "nestjs": "express", "react": "express"}.get(framework, framework) if framework not in PIPELINE_TEMPLATES else framework
+        if template_key not in PIPELINE_TEMPLATES:
+            template_key = "generic"
         yaml_content = PIPELINE_TEMPLATES[template_key]
         from datetime import datetime
         timestamp_comment = f"# Completed by AIDA — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} — added: {analyzer_missing}\n"
@@ -417,18 +490,20 @@ async def run(task: dict, repo_url: str = None) -> dict:
     else:
         # CREATE_FROM_SCRATCH — générer un pipeline complet
         logger.info("a3_pipeline_creating", framework=framework)
-        template_key = framework if framework in PIPELINE_TEMPLATES else "generic"
+        template_key = {"javascript": "express", "js": "express", "node": "express", "nodejs": "express", "typescript": "express", "ts": "express", "next": "express", "nestjs": "express", "react": "express"}.get(framework, framework) if framework not in PIPELINE_TEMPLATES else framework
+        if template_key not in PIPELINE_TEMPLATES:
+            template_key = "generic"
         yaml_content = PIPELINE_TEMPLATES[template_key]
         from datetime import datetime
         timestamp_comment = f"# Generated by AIDA — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} — strategy: {strategy}\n"
         yaml_content = timestamp_comment + yaml_content
         action_taken = "CREATED"
 
-    # Forcer un diff Git à chaque génération
-    timestamp_comment = f"# Generated by AIDA — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} — strategy: {strategy}\n"
-    yaml_content = timestamp_comment + yaml_content
     attempts = 1
     logger.info("a3_template_used", framework=framework, rag_docs=len(rag_results))
+
+    # Personnaliser le pipeline (version runtime, SonarQube, login registry)
+    yaml_content = _customize_pipeline(yaml_content, params)
 
     # Valider le YAML
     is_valid, result = _validate_yaml(yaml_content)
@@ -436,22 +511,49 @@ async def run(task: dict, repo_url: str = None) -> dict:
         yaml_content = result
         logger.info("a3_yaml_valid", attempt=1)
 
-    # Commit sur GitHub
+    # ── Ownership check + conditional commit ────────────────────────────────
+    dry_run = False
+    repo_owner_login = ""
+    authenticated_user = ""
     commit_result = {"success": False, "message": "Pas de repo URL fourni"}
+
     if repo_url:
         try:
-            commit_result = await push_file_to_repo(
-                repo_url=repo_url,
-                file_path=".github/workflows/aida-deploy.yml",
-                content=yaml_content,
-                commit_message=f"AIDA: Pipeline {strategy} pour {framework}",
-            )
-            if commit_result.get("success"):
-                logger.info("a3_pipeline_committed",
-                           commit_url=commit_result.get("commit_url"))
-        except Exception as e:
-            logger.warning("a3_commit_failed", error=str(e))
-            commit_result = {"success": False, "message": str(e)}
+            is_owner, repo_owner_login, authenticated_user = await check_repo_ownership(repo_url)
+        except Exception as _oc_err:
+            logger.warning("a3_ownership_check_failed", error=str(_oc_err))
+            # Fallback : on assume owner mais le push échouera si token invalide
+            is_owner = True
+            repo_owner_login = ""
+            authenticated_user = ""
+
+        if not is_owner:
+            # Dry-run: generate pipeline but never push to someone else's repo
+            dry_run = True
+            commit_result = {
+                "success": False,
+                "message": (
+                    f"Dry-run — repo appartient à '{repo_owner_login}', "
+                    f"pas à '{authenticated_user}'. Pipeline généré sans commit."
+                ),
+            }
+            logger.info("a3_dry_run",
+                        repo_owner=repo_owner_login,
+                        auth_user=authenticated_user)
+        else:
+            try:
+                commit_result = await push_file_to_repo(
+                    repo_url=repo_url,
+                    file_path=".github/workflows/aida-deploy.yml",
+                    content=yaml_content,
+                    commit_message=f"AIDA: Pipeline {strategy} pour {framework}",
+                )
+                if commit_result.get("success"):
+                    logger.info("a3_pipeline_committed",
+                               commit_url=commit_result.get("commit_url"))
+            except Exception as e:
+                logger.warning("a3_commit_failed", error=str(e))
+                commit_result = {"success": False, "message": str(e)}
 
     return {
         "status": "COMPLETED",
@@ -463,10 +565,13 @@ async def run(task: dict, repo_url: str = None) -> dict:
             "attempts": attempts,
             "committed": commit_result.get("success", False),
             "commit_url": commit_result.get("commit_url", ""),
+            "dry_run": dry_run,
+            "repo_owner_login": repo_owner_login,
+            "authenticated_user": authenticated_user,
             "framework": framework,
             "strategy": strategy,
             "rag_docs_used": len(rag_results),
-            "analyzer_action": action_taken,        # NOUVEAU
-            "component_state": component_state,     # NOUVEAU
+            "analyzer_action": action_taken,
+            "component_state": component_state,
         }
     }

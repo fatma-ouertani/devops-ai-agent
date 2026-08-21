@@ -15,11 +15,131 @@ Rôles :
 import math
 import httpx
 import json
+import asyncio
+import subprocess
 import structlog
 from backend.config import settings
 from backend.llm_factory import invoke_json_llm
 
 logger = structlog.get_logger()
+
+
+# ── Multi-source health checks ────────────────────────────────────────────────
+
+async def check_pods_health(namespace: str = "aida-staging") -> dict:
+    """Check pod health via kubectl — returns running/crash/pending counts."""
+    try:
+        # _kubectl_cmd injecte --kubeconfig + -n en mode k3s (cluster Azure)
+        from backend.agents.a4_deployment import _kubectl_cmd, _kubectl_env
+        cmd = _kubectl_cmd(namespace) + ["get", "pods", "-o", "json"]
+        logger.info("a5_pods_cmd", k8s_mode=settings.k8s_mode, cmd=" ".join(cmd))
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=10, env=_kubectl_env()
+        )
+        logger.info("a5_pods_result", rc=result.returncode,
+                    out=(result.stdout or "")[:500], err=(result.stderr or "")[:200])
+        if result.returncode != 0:
+            return {"status": "unavailable", "error": result.stderr[:100], "pods": []}
+
+        data = json.loads(result.stdout)
+        items = data.get("items", [])
+        pods = []
+        for item in items:
+            name = item["metadata"]["name"]
+            phase = item["status"].get("phase", "Unknown")
+            containers = item["status"].get("containerStatuses", [])
+            restarts = sum(cs.get("restartCount", 0) for cs in containers)
+            ready_count = sum(1 for cs in containers if cs.get("ready", False))
+            total_count = len(containers)
+            crash = any(
+                cs.get("state", {}).get("waiting", {}).get("reason") in ("CrashLoopBackOff", "Error", "OOMKilled")
+                for cs in containers
+            )
+            pods.append({
+                "name": name, "phase": phase,
+                "ready": f"{ready_count}/{total_count}",
+                "restarts": restarts,
+                "crash": crash,
+            })
+
+        running   = sum(1 for p in pods if p["phase"] == "Running" and not p["crash"])
+        crash_loop = sum(1 for p in pods if p["crash"])
+        pending   = sum(1 for p in pods if p["phase"] == "Pending")
+        high_restarts = sum(1 for p in pods if p["restarts"] >= 3)
+
+        return {
+            "status": "ok",
+            "namespace": namespace,
+            "total": len(pods),
+            "running": running,
+            "crash_loop": crash_loop,
+            "pending": pending,
+            "high_restarts": high_restarts,
+            "pods": pods,
+            "healthy": crash_loop == 0 and pending == 0 and running == len(pods),
+        }
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return {"status": "unavailable", "error": "kubectl not found or timeout", "pods": []}
+    except Exception as e:
+        return {"status": "error", "error": str(e)[:100], "pods": []}
+
+
+async def check_http_endpoint(url: str, name: str, timeout: float = 4.0) -> dict:
+    """HTTP GET health check on a single endpoint."""
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.get(url, follow_redirects=True)
+            ok = resp.status_code < 400
+            return {"name": name, "url": url, "status": resp.status_code,
+                    "healthy": ok, "latency_ms": int(resp.elapsed.total_seconds() * 1000)}
+    except httpx.TimeoutException:
+        return {"name": name, "url": url, "status": 0, "healthy": False, "error": "timeout"}
+    except Exception as e:
+        return {"name": name, "url": url, "status": 0, "healthy": False, "error": str(e)[:60]}
+
+
+async def check_aida_services() -> list[dict]:
+    """Check all AIDA infrastructure services via HTTP."""
+    checks = [
+        (settings.ollama_host + "/api/tags",             "Ollama"),
+        (settings.chroma_url  + "/api/v2/heartbeat",     "ChromaDB"),
+        (settings.prometheus_url + "/-/healthy",          "Prometheus"),
+        (settings.grafana_url + "/api/health",            "Grafana"),
+    ]
+    results = await asyncio.gather(
+        *[check_http_endpoint(url, name) for url, name in checks],
+        return_exceptions=True
+    )
+    out = []
+    for r in results:
+        if isinstance(r, Exception):
+            out.append({"name": "unknown", "healthy": False, "error": str(r)[:60]})
+        else:
+            out.append(r)
+
+    # Redis check
+    try:
+        import redis.asyncio as redis_lib
+        r = redis_lib.from_url(settings.redis_url)
+        await r.ping()
+        await r.aclose()
+        out.append({"name": "Redis", "healthy": True, "status": "pong"})
+    except Exception as e:
+        out.append({"name": "Redis", "healthy": False, "error": str(e)[:60]})
+
+    return out
+
+
+async def check_deployed_app(app_url: str, app_name: str) -> dict:
+    """HTTP health check on the deployed application."""
+    if not app_url:
+        return {"status": "no_url", "healthy": False}
+    for path in ["/health", "/healthz", "/", "/ready"]:
+        result = await check_http_endpoint(app_url.rstrip("/") + path, app_name, timeout=5.0)
+        if result["healthy"]:
+            result["health_path"] = path
+            return result
+    return {"name": app_name, "url": app_url, "healthy": False, "error": "no health endpoint responded"}
 
 MONITOR_SYSTEM = """Tu es un expert en monitoring DevOps (Prometheus, Grafana).
 Tu analyses des métriques et génères des configurations Grafana en JSON valide.
@@ -40,7 +160,7 @@ PROMETHEUS_QUERIES = {
 PROMETHEUS_QUERIES_FASTAPI = {
     "error_rate":   'rate(http_requests_total{handler!="/metrics",status="5xx"}[5m])',
     "request_rate": 'rate(http_requests_total{handler!="/metrics"}[5m])',
-    "latency_p95":  'histogram_quantile(0.95, rate(http_request_duration_highr_seconds_bucket[5m]))',
+    "latency_p95":  'histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))',
     "cpu_usage":    'rate(process_cpu_seconds_total[5m]) * 100',
     "memory_usage": 'process_resident_memory_bytes / 1024 / 1024',
 }
@@ -477,24 +597,77 @@ async def run(task: dict) -> dict:
                 deployment_id=deployment_id,
                 service=service_name)
 
-    # Étape 1 — Collecter les métriques (sanitisées)
-    metrics = await collect_metrics(service_name)
+    namespace  = params.get("namespace", "aida-staging")
+    app_url    = params.get("app_url", "")
+
+    # Étape 1 — Collecter les métriques (sanitisées) + health checks en parallèle
+    metrics_task    = collect_metrics(service_name)
+    pods_task       = check_pods_health(namespace)
+    services_task   = check_aida_services()
+    app_task        = check_deployed_app(app_url, service_name) if app_url else asyncio.sleep(0)
+
+    metrics, pods_health, services_health, app_health = await asyncio.gather(
+        metrics_task, pods_task, services_task, app_task, return_exceptions=True
+    )
+
+    if isinstance(metrics, Exception):       metrics       = {}
+    if isinstance(pods_health, Exception):   pods_health   = {"status": "error", "pods": []}
+    if isinstance(services_health, Exception): services_health = []
+    if isinstance(app_health, Exception):    app_health    = {"healthy": False}
 
     # Vérification finale avant tout usage
     metrics = _sanitize_metrics(metrics)
 
-    # Étape 2 — Détecter les anomalies
+    # Étape 2 — Détecter les anomalies (métriques + pods)
     anomalies = detect_anomalies(metrics, service_name)
+
+    # Anomalies pods
+    if isinstance(pods_health, dict):
+        if pods_health.get("crash_loop", 0) > 0:
+            anomalies.append({
+                "type": "POD_CRASH_LOOP",
+                "severity": "critical",
+                "value": pods_health["crash_loop"],
+                "message": f"{pods_health['crash_loop']} pod(s) en CrashLoopBackOff",
+                "service": service_name
+            })
+        if pods_health.get("high_restarts", 0) > 0:
+            anomalies.append({
+                "type": "HIGH_RESTARTS",
+                "severity": "high",
+                "value": pods_health["high_restarts"],
+                "message": f"{pods_health['high_restarts']} pod(s) avec ≥3 redémarrages",
+                "service": service_name
+            })
+
+    # Anomalies services
+    if isinstance(services_health, list):
+        for svc in services_health:
+            if not svc.get("healthy") and svc.get("name") in ("Ollama", "Redis"):
+                anomalies.append({
+                    "type": "SERVICE_DOWN",
+                    "severity": "high",
+                    "value": 0,
+                    "message": f"Service {svc['name']} non disponible",
+                    "service": service_name
+                })
 
     # Étape 3 — Analyser avec LLM si anomalies
     llm_analysis = {}
     if anomalies:
-        logger.warning("anomalies_detected",
-                      count=len(anomalies),
-                      service=service_name)
-        llm_analysis = await analyze_anomalies_with_llm(anomalies, metrics)
+        logger.warning("anomalies_detected", count=len(anomalies), service=service_name)
+        # LLM uniquement pour anomalies critiques — évite le timeout
+        critical = [a for a in anomalies if a.get("severity") == "critical"]
+        if critical:
+            llm_analysis = await analyze_anomalies_with_llm(critical, metrics)
+        else:
+            llm_analysis = {
+                "analysis": f"{len(anomalies)} anomalie(s) détectée(s)",
+                "severity": anomalies[0].get("severity", "low"),
+                "actions": [a.get("message", "") for a in anomalies],
+                "trigger_a6": False
+            }
 
-        # Publier sur Redis si anomalie critique
         if llm_analysis.get("trigger_a6"):
             try:
                 import redis.asyncio as redis
@@ -514,8 +687,12 @@ async def run(task: dict) -> dict:
     # Étape 4 — Créer le dashboard Grafana
     dashboard_result = await create_grafana_dashboard(service_name, framework)
 
-    # Sanitisation finale de toutes les métriques avant retour JSON
     safe_metrics = _sanitize_metrics(metrics)
+
+    # Résumé global
+    svc_down = [s["name"] for s in (services_health if isinstance(services_health, list) else []) if not s.get("healthy")]
+    pods_ok  = isinstance(pods_health, dict) and pods_health.get("healthy", False)
+    overall_status = "DEGRADED" if (anomalies or svc_down) else "HEALTHY"
 
     return {
         "status": "COMPLETED",
@@ -523,15 +700,21 @@ async def run(task: dict) -> dict:
         "deployment_id": deployment_id,
         "output": {
             "metrics": safe_metrics,
+            "pods_health": pods_health if isinstance(pods_health, dict) else {},
+            "services_health": services_health if isinstance(services_health, list) else [],
+            "app_health": app_health if isinstance(app_health, dict) else {},
             "anomalies_count": len(anomalies),
             "anomalies": anomalies,
             "llm_analysis": llm_analysis,
             "dashboard": dashboard_result,
             "alerts_published": len(anomalies) > 0 and llm_analysis.get("trigger_a6", False),
+            "overall_status": overall_status,
+            "services_down": svc_down,
+            "pods_healthy": pods_ok,
             "message": (
-                f"Dashboard créé — {len(anomalies)} anomalie(s) détectée(s)"
-                if anomalies
-                else "Dashboard créé — toutes les métriques normales"
+                f"{overall_status} — {len(anomalies)} anomalie(s), services down: {svc_down}"
+                if anomalies or svc_down
+                else "Tous les systèmes nominaux — métriques, pods et services OK"
             )
         }
     }

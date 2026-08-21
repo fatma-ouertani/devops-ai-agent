@@ -1,0 +1,31 @@
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.1}Introduction}{\reset@font\mtcSfont 39}{section.3.1}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.2}Environnement de Développement}{\reset@font\mtcSfont 39}{section.3.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.2.1}Environnement matériel}{\reset@font\mtcSSfont 39}{subsection.3.2.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.2.2}Environnement logiciel}{\reset@font\mtcSSfont 40}{subsection.3.2.2}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.3}Modèles de Langage Locaux et LLM Factory}{\reset@font\mtcSfont 42}{section.3.3}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.3.1}Critères de sélection des modèles}{\reset@font\mtcSSfont 42}{subsection.3.3.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.3.2}Panorama et repères de performance des modèles}{\reset@font\mtcSSfont 43}{subsection.3.3.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.3.3}Un modèle par profil de tâche}{\reset@font\mtcSSfont 45}{subsection.3.3.3}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.3.4}Fiabiliser les réponses des modèles}{\reset@font\mtcSSfont 46}{subsection.3.3.4}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.4}Ancrage Documentaire : le Pipeline RAG Hybride}{\reset@font\mtcSfont 46}{section.3.4}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.4.1}Construction et indexation de la base de connaissances}{\reset@font\mtcSSfont 47}{subsection.3.4.1}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.5}Implémentation des Agents}{\reset@font\mtcSfont 48}{section.3.5}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.5.1}L'orchestrateur et l'analyseur de dépôt (A0)}{\reset@font\mtcSSfont 48}{subsection.3.5.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.5.2}L'Intent Compiler et l'Agent Planner (A1)}{\reset@font\mtcSSfont 49}{subsection.3.5.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.5.3}La génération d'artefacts et le déploiement (A2, A3, A4)}{\reset@font\mtcSSfont 51}{subsection.3.5.3}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.5.4}La supervision et l'auto-réparation 5-Why (A5, A6)}{\reset@font\mtcSSfont 52}{subsection.3.5.4}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.5.5}Supervision visuelle avec Prometheus et Grafana}{\reset@font\mtcSSfont 53}{subsection.3.5.5}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.5.6}Le feedback et l'agent de sécurité (A7, A8)}{\reset@font\mtcSSfont 54}{subsection.3.5.6}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.6}Implémentation du Backend}{\reset@font\mtcSfont 55}{section.3.6}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.6.1}API asynchrone et communication temps réel (SSE)}{\reset@font\mtcSSfont 55}{subsection.3.6.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.6.2}Mémoire épisodique et apprentissage}{\reset@font\mtcSSfont 55}{subsection.3.6.2}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.7}Sécurité Zero Trust}{\reset@font\mtcSfont 56}{section.3.7}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.8}Déploiement sur le Cluster K3s Azure}{\reset@font\mtcSfont 57}{section.3.8}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.8.1}Les stratégies de déploiement}{\reset@font\mtcSSfont 58}{subsection.3.8.1}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.9}Implémentation du Frontend}{\reset@font\mtcSfont 59}{section.3.9}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.9.1}Le chat conversationnel}{\reset@font\mtcSSfont 59}{subsection.3.9.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.9.2}Le dashboard de déploiement}{\reset@font\mtcSSfont 60}{subsection.3.9.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.9.3}La fenêtre de sécurité}{\reset@font\mtcSSfont 60}{subsection.3.9.3}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {3.9.4}L'historique et les analytiques}{\reset@font\mtcSSfont 61}{subsection.3.9.4}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.10}Tests et Évaluation}{\reset@font\mtcSfont 62}{section.3.10}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {3.11}Conclusion}{\reset@font\mtcSfont 63}{section.3.11}}

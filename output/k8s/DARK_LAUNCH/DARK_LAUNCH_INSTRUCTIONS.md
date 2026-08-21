@@ -1,4 +1,4 @@
-# Dark Launch — flask-app
+# Dark Launch — test-app
 
 ## Principe
 L'application tourne dans Kubernetes mais AUCUN Service ne pointe vers elle.
@@ -10,7 +10,7 @@ Zéro utilisateur réel n'est exposé à cette version.
 - Service : non créé (intentionnel)
 
 ## Étape 1 — Vérifier que l'app fonctionne
-kubectl port-forward deployment/flask-app-dark 8080:5000 -n aida-staging
+kubectl port-forward deployment/test-app-dark 8080:8000 -n aida-staging
 curl http://localhost:8080/health
 curl http://localhost:8080/ready
 
@@ -22,6 +22,6 @@ kubectl apply -f service-activate.yaml -n aida-staging
 # Après cette commande, les utilisateurs voient la nouvelle version
 
 ## Étape 4 — Rollback (supprimer le dark launch)
-kubectl delete deployment flask-app-dark -n aida-staging
+kubectl delete deployment test-app-dark -n aida-staging
 # Si le service a été activé :
-kubectl delete svc flask-app-svc -n aida-staging
+kubectl delete svc test-app-svc -n aida-staging

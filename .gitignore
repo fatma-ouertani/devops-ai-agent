@@ -22,3 +22,20 @@ Thumbs.db
 # Logs
 *.log
 logs/
+
+# Node
+node_modules/
+
+# Secrets (compléments)
+.env.*
+*kubeconfig*
+credentials*.json
+
+# Tool artifacts
+terraform_cache/
+sonar-scanner/
+opa.exe
+
+frontend-react/
+
+rapport/couverture/formulaire_depot_signe.pdf

@@ -26,5 +26,6 @@ python-multipart==0.0.9
 tenacity==8.5.0
 pytest==8.3.0
 pytest-asyncio==0.24.0
+deepeval>=2.9.7
 fpdf2==2.7.9
 plotly==5.24.0

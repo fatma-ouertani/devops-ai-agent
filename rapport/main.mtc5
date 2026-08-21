@@ -1,0 +1,36 @@
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {1.1}Introduction}{\reset@font\mtcSfont 3}{section.1.1}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {1.2}Contexte Général du Projet}{\reset@font\mtcSfont 3}{section.1.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.2.1}Organisation d'accueil}{\reset@font\mtcSSfont 3}{subsection.1.2.1}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {1.2.1.1}Présentation du groupe Talan}{\reset@font\mtcSSSfont 3}{subsubsection.1.2.1.1}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {1.2.1.2}Talan Tunisie et l'Innovation Factory}{\reset@font\mtcSSSfont 4}{subsubsection.1.2.1.2}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {1.2.1.3}Bootcamp d'intégration GenAI \& Cybersécurité}{\reset@font\mtcSSSfont 5}{subsubsection.1.2.1.3}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {1.3}État de l'Art et Étude de l'Existant}{\reset@font\mtcSfont 5}{section.1.3}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.3.1}Concepts fondamentaux}{\reset@font\mtcSSfont 5}{subsection.1.3.1}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {a)}Le cycle DevOps.}{\reset@font\mtcPfont 6}{paragraph.1.3.1.0.1}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {b)}Les grands modèles de langage.}{\reset@font\mtcPfont 6}{paragraph.1.3.1.0.2}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {c)}Les agents et les systèmes multi-agents.}{\reset@font\mtcPfont 6}{paragraph.1.3.1.0.3}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {d)}La génération augmentée par récupération (RAG).}{\reset@font\mtcPfont 7}{paragraph.1.3.1.0.4}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {e)}Le graphe acyclique dirigé (DAG).}{\reset@font\mtcPfont 7}{paragraph.1.3.1.0.5}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.3.2}Outils DevOps existants}{\reset@font\mtcSSfont 7}{subsection.1.3.2}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {1.3.2.1}Outils CI/CD (Jenkins, GitLab CI, GitHub Actions)}{\reset@font\mtcSSSfont 7}{subsubsection.1.3.2.1}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {1.3.2.2}Outils GitOps (ArgoCD, Flux)}{\reset@font\mtcSSSfont 8}{subsubsection.1.3.2.2}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.3.3}Agents IA pour l'automatisation DevOps}{\reset@font\mtcSSfont 8}{subsection.1.3.3}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {1.3.3.1}GitHub Copilot, Devin, AutoGPT}{\reset@font\mtcSSSfont 9}{subsubsection.1.3.3.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.3.4}Analyse comparative des solutions}{\reset@font\mtcSSfont 9}{subsection.1.3.4}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.3.5}Limites des solutions existantes}{\reset@font\mtcSSfont 10}{subsection.1.3.5}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {1.4}Problématique}{\reset@font\mtcSfont 11}{section.1.4}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {1.5}Présentation de la Solution Proposée}{\reset@font\mtcSfont 11}{section.1.5}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.5.1}Vue d'ensemble de la plateforme AIDEN}{\reset@font\mtcSSfont 11}{subsection.1.5.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.5.2}Justifications théoriques}{\reset@font\mtcSSfont 14}{subsection.1.5.2}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {a)}Architecture multi-agents.}{\reset@font\mtcPfont 14}{paragraph.1.5.2.0.1}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {b)}Orchestration par graphe acyclique dirigé (DAG).}{\reset@font\mtcPfont 14}{paragraph.1.5.2.0.2}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {c)}Ancrage documentaire par RAG.}{\reset@font\mtcPfont 14}{paragraph.1.5.2.0.3}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {d)}Modèles de langage locaux.}{\reset@font\mtcPfont 15}{paragraph.1.5.2.0.4}}
+{\reset@font\mtcPfont\mtc@string\contentsline{paragraph}{\noexpand \leavevmode \numberline {e)}Maintien de l'humain dans la boucle (\textit {Human-in-the-loop}).}{\reset@font\mtcPfont 15}{paragraph.1.5.2.0.5}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.5.3}Objectifs et périmètre du projet}{\reset@font\mtcSSfont 15}{subsection.1.5.3}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {1.5.3.1}Objectifs}{\reset@font\mtcSSSfont 15}{subsubsection.1.5.3.1}}
+{\reset@font\mtcSSSfont\mtc@string\contentsline{subsubsection}{\noexpand \leavevmode \numberline {1.5.3.2}Périmètre}{\reset@font\mtcSSSfont 15}{subsubsection.1.5.3.2}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {1.6}Méthodologie de Travail}{\reset@font\mtcSfont 16}{section.1.6}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.6.1}Méthode Kanban}{\reset@font\mtcSSfont 16}{subsection.1.6.1}}
+{\reset@font\mtcSSfont\mtc@string\contentsline{subsection}{\noexpand \leavevmode \numberline {1.6.2}Chronogramme du projet}{\reset@font\mtcSSfont 18}{subsection.1.6.2}}
+{\reset@font\mtcSfont\mtc@string\contentsline{section}{\noexpand \leavevmode \numberline {1.7}Conclusion}{\reset@font\mtcSfont 19}{section.1.7}}

@@ -1,0 +1,382 @@
+\chapter{Tests, Validation et Évaluation}\label{chap:tests}
+\begin{spacing}{1.2}
+\minitoc % Affiche la minitoc du chapitre
+\thispagestyle{MyStyle}
+\end{spacing}
+\clearpage
+
+\section{Introduction}\label{sec:ch4-intro}
+
+Construire une plateforme est une chose ; prouver qu'elle fait ce qu'elle promet en est une autre. Ce dernier chapitre est celui de la vérité : il confronte AIDEN à l'épreuve des tests. La difficulté est particulière ici, car AIDEN repose en partie sur des modèles de langage, dont les sorties ne sont pas déterministes. On ne peut donc pas se contenter d'un simple « le résultat attendu est-il exactement égal au résultat obtenu ? ».
+
+Nous répondons à ce défi par une évaluation à trois niveaux, que nous présentons d'abord. Nous détaillons ensuite l'évaluation de la qualité des \ac{LLM} avec DeepEval, puis la validation fonctionnelle par des scénarios de déploiement complets. Nous vérifions enfin, un par un, que les besoins non fonctionnels sont satisfaits et que les objectifs initiaux sont atteints.
+
+\section{Méthodologie d'Évaluation}\label{sec:methodologie-evaluation}
+
+Tester un système qui mêle logique classique et intelligence artificielle demande de combiner plusieurs approches. Nous avons donc structuré la validation en trois niveaux complémentaires, illustrés par le~\autoref{fig:pyramide-tests}.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.92\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  band/.style={draw=reportType, align=center, minimum height=1.15cm},
+  leg/.style={anchor=west, font=\scriptsize}
+]
+\node[band, fill=reportType!22, minimum width=3.4cm] (t) at (0,2.4)  {Scénarios\\end-to-end};
+\node[band, fill=tableRow1!55, minimum width=6.6cm] (m) at (0,1.15) {Évaluation LLM\\(DeepEval)};
+\node[band, fill=tableRow1!30, minimum width=9.8cm] (b) at (0,-0.1) {Tests unitaires\\(pytest)};
+\node[leg] at (5.3,2.4)  {peu nombreux, coûteux, mais réalistes};
+\node[leg] at (5.3,1.15) {qualité des sorties non déterministes};
+\node[leg] at (5.3,-0.1) {nombreux, rapides, déterministes};
+\end{tikzpicture}%
+}
+\caption{Les trois niveaux de la stratégie de tests d'AIDEN}
+\label{fig:pyramide-tests}
+\end{figure}
+
+Cette pyramide se lit de bas en haut. À la base, les \textbf{tests unitaires} (avec \textit{pytest}) valident tout ce qui est déterministe et se vérifie exactement : le parsing d'un manifeste, la construction du graphe de tâches, l'application des règles de rôle, le découpage du texte pour le \ac{RAG}. Ils sont nombreux et rapides. Au milieu, l'\textbf{évaluation des \ac{LLM}} (avec DeepEval) s'attaque à ce qui ne se vérifie pas au caractère près : la qualité, la pertinence et la fidélité des réponses générées. Au sommet, enfin, la \textbf{validation par scénarios} rejoue des déploiements réels de bout en bout sur le cluster K3s. Ces tests sont peu nombreux et coûteux, mais ce sont les plus proches de l'usage réel. Les sections qui suivent détaillent les deux niveaux supérieurs, les plus spécifiques à un projet d'IA. Le~\autoref{tab:couverture} donne d'abord une vue d'ensemble de cette couverture.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{3.0cm}|p{4.2cm}|p{6.4cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Niveau} & \textbf{Cible} & \textbf{Portée} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Niveau} & \textbf{Cible} & \textbf{Portée} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Couverture de la démarche de tests}\label{tab:couverture}\\
+\endlastfoot
+Tests unitaires (pytest) & Logique déterministe & Parsing de manifeste, construction du DAG, règles de rôle, découpage RAG, extraction mémoire. \\
+\hline
+Évaluation LLM (DeepEval) & Qualité des sorties des agents & Les huit agents notés par un juge local, une métrique adaptée à chacun (pertinence, fidélité, cohérence de stratégie, qualité d'analyse). \\
+\hline
+Suite RAG & Pipeline de recherche & 9 catégories de tests (T1 à T9), du sémantique au BM25 en passant par les pièges. \\
+\hline
+Scénarios de bout en bout & Chaîne complète sur le cluster & 2 scénarios réels : mode GitHub (Django) et mode Manifest. \\
+\hline
+\end{longtable}
+\endgroup
+
+\section{Évaluation de la Qualité LLM avec DeepEval}\label{sec:evaluation-deepeval}
+
+Comment noter automatiquement la réponse d'un modèle de langage ? La réponse d'AIDEN tient en deux mots : un juge. L'idée, popularisée sous le nom de « LLM-as-a-judge », consiste à faire évaluer la sortie d'un modèle par un autre modèle, à qui l'on fournit des critères précis. C'est ce que met en œuvre le cadre \textit{DeepEval}.
+
+\subsection{Intégration et configuration}\label{subsec:integration-deepeval}
+
+Un point mérite d'être souligné, car il rejoint la philosophie du projet : cette évaluation ne coûte rien et ne fait fuiter aucune donnée. Là où DeepEval s'appuie par défaut sur l'API d'OpenAI (payante et distante), nous avons développé un juge maison, \texttt{OllamaJudge}, qui redirige l'évaluation vers un modèle local servi par Ollama. Le juge retenu est \texttt{qwen3:8b}, choisi volontairement \emph{différent} du modèle évalué : l'agent de debug (A6) tourne sous \texttt{deepseek-r1}. L'ensemble tourne donc en local, sans clé d'API et sans le moindre coût.
+
+\subsection{Analyse des traces d'exécution des agents}\label{subsec:traces-execution}
+
+L'évaluation ne porte pas sur des exemples artificiels, mais sur les sorties réelles des agents. Chaque agent de la chaîne est confronté à une requête représentative de son rôle, puis sa réponse est notée par le juge. Le~\autoref{tab:dataset-deepeval} récapitule les huit requêtes soumises, une par agent.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{2.6cm}|p{11.0cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Agent} & \textbf{Requête évaluée (langage naturel)} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Agent} & \textbf{Requête évaluée (langage naturel)} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Requête représentative soumise à chaque agent lors de l'évaluation}\label{tab:dataset-deepeval}\\
+\endlastfoot
+A0 Analyzer & « Analyse le repo (framework, langage, Dockerfile, CI/CD) » \\
+\hline
+A1 Intent Compiler & « Déploie mon application en urgence » \\
+\hline
+A2 Infrastructure & « Génère l'infrastructure Terraform K8s pour python-generic (staging) » \\
+\hline
+A3 CI/CD & « Génère le pipeline GitHub Actions pour python-generic + PostgreSQL » \\
+\hline
+A4 Deployment & « Déploie bakerydemo sur K3s Azure (172.160.248.111) en stratégie BLUE\_GREEN » \\
+\hline
+A5 Monitoring & « Vérifie la santé du cluster K3s aida-staging » \\
+\hline
+A6 Debug & « Analyser l'incident : SERVICE\_DOWN » \\
+\hline
+A8 Security & « Restituer 7 findings de sécurité de façon actionnable » \\
+\hline
+\end{longtable}
+\endgroup
+
+Chaque agent est noté sur la métrique la plus adaptée à sa fonction. L'\textbf{Answer Relevancy} vérifie que la réponse répond réellement à la demande : elle s'applique aux agents d'analyse, de déploiement, de supervision et de sécurité. La \textbf{Faithfulness} mesure la fidélité de l'artefact généré au contexte fourni, sans extrapolation : elle concerne les agents d'infrastructure et de CI/CD, qui produisent du code. La \textbf{Strategy Relevancy}, métrique sur mesure, évalue la cohérence entre l'intention détectée et la stratégie de déploiement retenue par l'Intent Compiler. Enfin, la \textbf{RCA Quality}, elle aussi sur mesure, juge la qualité de l'analyse de causes racines de l'agent de debug, en vérifiant qu'elle isole bien une cause et un correctif actionnable. Le seuil de réussite est fixé à 0,5, valeur volontairement prudente car un juge local reste un peu moins précis qu'un très gros modèle distant.
+
+\subsection{Métriques de performance}\label{subsec:metriques-performance}
+
+Le~\autoref{tab:resultats-deepeval} rassemble les résultats obtenus pour les huit agents. Ils confirment que les sorties produites par AIDEN sont pertinentes et, pour les artefacts, ancrées dans les faits plutôt qu'inventées.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{3.2cm}|p{4.6cm}|>{\centering\arraybackslash}p{2.0cm}|>{\centering\arraybackslash}p{2.4cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Agent} & \textbf{Métrique} & \textbf{Seuil} & \textbf{Résultat} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Agent} & \textbf{Métrique} & \textbf{Seuil} & \textbf{Résultat} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Résultats de l'évaluation DeepEval}\label{tab:resultats-deepeval}\\
+\endlastfoot
+A0 Analyzer & Answer Relevancy & $\geq 0{,}5$ & 84\% \\
+\hline
+A1 Intent Compiler & Strategy Relevancy & $\geq 0{,}5$ & 100\% \\
+\hline
+A2 Infrastructure & Faithfulness & $\geq 0{,}5$ & 60\% \\
+\hline
+A3 CI/CD & Faithfulness & $\geq 0{,}5$ & 73\% \\
+\hline
+A4 Deployment & Answer Relevancy & $\geq 0{,}5$ & 95\% \\
+\hline
+A5 Monitoring & Answer Relevancy & $\geq 0{,}5$ & 84\% \\
+\hline
+A6 Debug & RCA Quality & $\geq 0{,}5$ & 89\% \\
+\hline
+A8 Security & Answer Relevancy & $\geq 0{,}5$ & 90\% \\
+\hline
+\end{longtable}
+\endgroup
+
+\subsubsection{Lecture des résultats}\label{subsubsec:lecture-resultats}
+
+Le premier constat est que \textbf{les huit agents franchissent le seuil}, avec une moyenne de l'ordre de 84\%. Deux résultats se détachent. L'Intent Compiler (A1) obtient un score parfait de 100\% en \textit{Strategy Relevancy} : la stratégie qu'il choisit, par exemple un blue-green face à une urgence à risque maîtrisé, est jugée totalement cohérente avec l'intention détectée, ce qui valide directement son moteur de décision déterministe. L'agent de déploiement (A4) suit à 95\% : ses comptes rendus d'exécution collent fidèlement à ce qui se passe réellement sur le cluster.
+
+Les agents de sécurité (A8, 90\%) et de debug (A6, 89\%) confirment la fiabilité du raisonnement : l'audit restitue les vulnérabilités réellement détectées sans digression, et l'analyse de causes racines identifie bien une cause et un correctif actionnable. Les agents d'analyse (A0) et de supervision (A5) atteignent 84\%, un niveau solide pour des tâches de synthèse.
+
+Les scores les plus modestes, sans jamais descendre sous le seuil, reviennent aux agents de génération de code : l'agent d'infrastructure (A2, 60\%) et l'agent CI/CD (A3, 73\%), tous deux notés en \textit{Faithfulness}. L'explication est instructive : leur sortie mêle des lignes porteuses de sens (la ressource Terraform, le job de pipeline) et des lignes purement techniques (une accolade, une valeur par défaut) que le juge classe comme « neutres ». Ces lignes neutres, sans être fausses, font mécaniquement baisser la fidélité mesurée, alors que l'essentiel reste jugé pertinent. C'est davantage une limite connue de la métrique appliquée à du code qu'un défaut des artefacts produits.
+
+Au bilan, aucun agent ne se contente de « passer » : la chaîne s'appuie sur des composants dont la pertinence et la fidélité sont mesurées et documentées, condition première pour qu'un utilisateur accepte de leur déléguer des tâches sensibles.
+
+\section{Validation Fonctionnelle par Scénarios}\label{sec:validation-scenarios}
+
+Les métriques précédentes évaluent des composants isolés. Reste à vérifier que la chaîne fonctionne \emph{entière}, du besoin exprimé jusqu'à l'application qui tourne. C'est le rôle des scénarios de bout en bout.
+
+\subsection{Conception et motivation des scénarios}\label{subsec:conception-scenarios}
+
+Nous avons retenu deux scénarios volontairement contrastés, pour couvrir les deux modes d'utilisation d'AIDEN. Le premier part d'un vrai dépôt GitHub, que la plateforme clone et déploie intégralement. Le second part d'un simple manifeste décrivant l'application, sans jamais donner accès au code source : un cas d'usage précieux pour une entreprise qui souhaite déployer sans partager sa propriété intellectuelle.
+
+\subsection{Scénario 1 : déploiement complet en mode GitHub (Django)}\label{subsec:scenario1}
+
+Le premier scénario déploie une application Django réelle (le projet \textit{lithium}) depuis son dépôt GitHub, avec base de données PostgreSQL. C'est le parcours le plus complet, celui qui mobilise le plus d'agents.
+
+\subsubsection{Résultats du pipeline de déploiement (A4)}\label{subsubsec:resultats-a4}
+
+L'agent de déploiement a mené à bien les neuf étapes de son pipeline, détaillées au~\autoref{tab:pipeline-a4}, jusqu'à obtenir cinq pods sur cinq à l'état \textit{Running}. Le déploiement s'est donc conclu par un succès complet, application accessible et opérationnelle sur le cluster.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{1.0cm}|p{12.4cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Étape} & \textbf{Action} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Étape} & \textbf{Action} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Les neuf étapes du pipeline de déploiement (agent A4)}\label{tab:pipeline-a4}\\
+\endlastfoot
+1 & Vérification de l'accès au cluster K3s. \\
+\hline
+2 & Clonage du dépôt GitHub. \\
+\hline
+3 & Détection de la pile (Django, PostgreSQL requis). \\
+\hline
+4 & Construction de l'image Docker. \\
+\hline
+5 & Publication de l'image sur le registre (DockerHub). \\
+\hline
+6 & Application du namespace et de la base PostgreSQL. \\
+\hline
+7 & Application du Deployment et du Service de l'application. \\
+\hline
+8 & Attente de la disponibilité des pods (5/5 \textit{Running}). \\
+\hline
+9 & Exposition du service (NodePort) et migration Django. \\
+\hline
+\end{longtable}
+\endgroup
+
+\subsubsection{Résultats de l'audit de sécurité (A8)}\label{subsubsec:resultats-a8}
+
+En parallèle du déploiement, l'agent de sécurité a réalisé son audit complet sur ce même projet. Les cinq outils réunis ont produit et analysé \textbf{208 constats}, allant de vulnérabilités logicielles (CVE des dépendances et de l'image) à des mauvaises configurations d'infrastructure. Ces constats ont été consolidés, classés par sévérité et restitués dans la fenêtre de sécurité présentée au chapitre précédent. Le fait qu'AIDEN déploie \emph{et} audite dans le même mouvement illustre concrètement l'intégration de la sécurité au cœur de la chaîne.
+
+\subsection{Scénario 2 : déploiement en mode Manifest}\label{subsec:scenario2}
+
+Le second scénario démontre une capacité plus subtile : déployer à partir d'une simple description, sans accès au code.
+
+\subsubsection{Génération à partir d'un manifeste}\label{subsubsec:generation-manifest}
+
+Ici, l'utilisateur ne fournit pas un dépôt mais un court fichier de description (\texttt{aida-manifest.md}) précisant le nom de l'application, son framework, son port et son éventuel besoin de base de données. À partir de ces seules indications, AIDEN génère l'infrastructure, les manifestes et le déploiement correspondants. Le parcours est plus court que le mode GitHub (pas de clonage ni de build du code), mais il aboutit au même résultat : une application déployée sur le cluster.
+
+\subsubsection{Une infrastructure produite sans partager le code source}\label{subsubsec:infra-sans-code}
+
+L'intérêt de ce mode est double. D'une part, il préserve la confidentialité : le code source ne quitte jamais l'entreprise, seule sa description est transmise. D'autre part, il accélère les cas où l'image est déjà construite ailleurs. Ce scénario prolonge ainsi, au niveau fonctionnel, la promesse de souveraineté qui guide tout le projet.
+
+Ce second scénario a également permis de vérifier un point de robustesse : même sans accès au code, la plateforme sait générer une infrastructure cohérente à partir des seules informations déclarées dans le manifeste, à savoir le nom de l'application, son framework, son port et son éventuel besoin de base de données. L'absence de dépôt à cloner raccourcit d'ailleurs sensiblement le temps total, ce qui fait de ce mode une option intéressante lorsque l'image applicative est déjà disponible par ailleurs.
+
+\subsection{Synthèse des résultats de validation}\label{subsec:synthese-validation}
+
+Les deux scénarios se sont conclus avec succès, chacun validant un mode d'usage distinct. Le mode GitHub confirme la capacité d'AIDEN à prendre en charge un projet réel de bout en bout, déploiement et sécurité compris ; le mode Manifest confirme sa souplesse et son respect de la confidentialité. Combinés aux évaluations DeepEval et aux tests unitaires, ils dressent le portrait d'une plateforme non seulement fonctionnelle, mais fiable.
+
+\section{Positionnement selon les métriques DORA}\label{sec:dora}
+
+Pour juger objectivement une chaîne de livraison logicielle, la recherche \ac{DORA} (\textit{DevOps Research and Assessment}) a dégagé quatre indicateurs~\cite{dora} devenus une référence dans l'industrie. Sans prétendre les mesurer en production réelle, il est éclairant de situer \ac{AIDEN} au regard de chacun d'eux, car toute sa conception vise précisément à les améliorer. Le~\autoref{tab:dora} résume ce positionnement.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{3.6cm}|p{4.6cm}|p{5.6cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Métrique} & \textbf{Définition} & \textbf{Apport d'AIDEN} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Métrique} & \textbf{Définition} & \textbf{Apport d'AIDEN} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Positionnement d'AIDEN selon les quatre métriques DORA}\label{tab:dora}\\
+\endlastfoot
+Fréquence de déploiement & À quelle fréquence l'équipe met en production & Le déploiement en langage naturel, en quelques minutes, abaisse la barrière technique et favorise des livraisons plus fréquentes. \\
+\hline
+Délai de livraison & Temps écoulé entre un commit et sa mise en production & La génération automatique de l'infrastructure, du pipeline et des manifestes raccourcit fortement ce délai. \\
+\hline
+Taux d'échec des changements & Part des déploiements qui provoquent un incident & L'audit de sécurité systématique, les stratégies progressives (canary) et la validation humaine réduisent ce taux. \\
+\hline
+Temps de rétablissement & Temps nécessaire pour se remettre d'un incident & L'auto-réparation par analyse 5-Why et le retour arrière rapide (blue-green) raccourcissent ce temps. \\
+\hline
+\end{longtable}
+\endgroup
+
+Ce tableau met en évidence une cohérence d'ensemble : loin d'être des fonctionnalités isolées, les choix d'AIDEN convergent tous vers l'amélioration mesurable de la performance de livraison, telle que la définit le cadre DORA.
+
+\section{Validation des Besoins Non Fonctionnels}\label{sec:validation-bnf}
+
+Au-delà des fonctions, il faut vérifier que les exigences de qualité fixées au chapitre~\ref{chap:conception} sont tenues. Le~\autoref{tab:validation-bnf} reprend chaque besoin non fonctionnel et indique comment il a été satisfait.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|>{\centering\arraybackslash}p{1.6cm}|p{4.0cm}|p{8.2cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{ID} & \textbf{Exigence} & \textbf{Élément de validation} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{ID} & \textbf{Exigence} & \textbf{Élément de validation} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Validation des besoins non fonctionnels}\label{tab:validation-bnf}\\
+\endlastfoot
+BNF-01 & Confidentialité & LLM et juge d'évaluation exécutés en local, aucun appel cloud. \\
+\hline
+BNF-02 & Sécurité & JWT, RBAC à quatre rôles, Vault et validation humaine effectifs. \\
+\hline
+BNF-03 & Réactivité & Suivi temps réel en \ac{SSE} vérifié sur les scénarios. \\
+\hline
+BNF-04 & Performance & Commandes longues déportées, backend resté réactif. \\
+\hline
+BNF-05 & Résilience & Auto-réparation 5-Why validée par DeepEval (agent de debug : RCA Quality 89\%). \\
+\hline
+BNF-06 & Disponibilité & HPA, PDB et \textit{rolling update} présents dans les manifestes. \\
+\hline
+BNF-07 & Maintenabilité & Architecture multi-agents à responsabilité unique. \\
+\hline
+BNF-08 & Portabilité & Déploiement conteneurisé reproduit sur K3s Azure. \\
+\hline
+BNF-09 & Utilisabilité & Interface complète illustrée par les captures du chapitre~\ref{chap:implementation}. \\
+\hline
+BNF-10 & Observabilité & Métriques et journalisation structurée exposées. \\
+\hline
+\end{longtable}
+\endgroup
+
+\section{Statut des Objectifs Initiaux}\label{sec:statut-objectifs}
+
+Il est temps de revenir au point de départ. Le premier chapitre fixait un objectif principal et plusieurs objectifs spécifiques. Le~\autoref{tab:statut-objectifs} en dresse le bilan : tous ont été atteints.
+
+\begingroup
+\renewcommand{\arraystretch}{1.3}
+\begin{longtable}{|p{11.0cm}|>{\centering\arraybackslash}p{2.8cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Objectif} & \textbf{Statut} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Objectif} & \textbf{Statut} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Statut des objectifs du projet}\label{tab:statut-objectifs}\\
+\endlastfoot
+Analyser automatiquement un dépôt et son état & Atteint \\
+\hline
+Interpréter l'intention et planifier via un DAG & Atteint \\
+\hline
+Générer infrastructure, pipeline et manifestes & Atteint \\
+\hline
+Déployer sur Kubernetes avec validation humaine & Atteint \\
+\hline
+Auditer la sécurité avec plusieurs outils & Atteint \\
+\hline
+Détecter et corriger les erreurs (5-Why) & Atteint \\
+\hline
+Apprendre des exécutions passées (mémoire) & Atteint \\
+\hline
+\end{longtable}
+\endgroup
+
+\section{Discussion des résultats}\label{sec:discussion}
+
+Que retenir de l'ensemble de ces mesures ? Trois enseignements se dégagent, qui dépassent les chiffres bruts.
+
+Premièrement, l'ancrage documentaire fonctionne. Les bons scores des agents de raisonnement, à commencer par les 89\% de l'agent de debug en qualité d'analyse et les 90\% de l'agent de sécurité en pertinence, ne sont pas un hasard : ils découlent directement du fait que ces sorties s'appuient sur des journaux réels et sur une base de connaissances, et non sur la seule mémoire du modèle. Là où un modèle laissé libre aurait pu inventer une cause plausible mais fausse, l'ancrage le contraint à rester factuel. C'est, à l'échelle des composants, la meilleure preuve de la pertinence du choix de la \ac{RAG}.
+
+Deuxièmement, la stratégie du juge local tient ses promesses. Évaluer un modèle par un autre modèle, tous deux exécutés en local, permet une évaluation continue, gratuite et respectueuse de la confidentialité. Le seuil prudent de 0,5 reflète honnêtement la marge d'erreur d'un juge de taille modeste ; les scores obtenus, largement au-dessus, confortent néanmoins la qualité des agents évalués.
+
+Troisièmement, les scénarios de bout en bout confirment que la chaîne ne se contente pas de bien se comporter en laboratoire. Un déploiement Django complet, avec base de données, mené jusqu'à cinq pods en service, prouve que la plateforme affronte la complexité du réel. Le mode Manifest, de son côté, valide un cas d'usage stratégique pour l'entreprise : déployer sans jamais exposer son code source.
+
+Ces résultats ne prétendent pas à l'exhaustivité d'une validation industrielle, mais ils suffisent à établir que les objectifs fixés au départ sont atteints, et que les choix de conception se traduisent par des bénéfices concrets et mesurables.
+
+\section{Conclusion}\label{sec:ch4-conclusion}
+
+Ce chapitre a soumis AIDEN à une évaluation méthodique, sur trois niveaux. Les tests unitaires ont sécurisé la logique déterministe ; l'évaluation DeepEval, menée avec un juge local et sans aucun coût, a confirmé que les huit agents franchissent tous le seuil (moyenne de l'ordre de 84\%), avec des pointes à 100\% pour la cohérence de stratégie de l'Intent Compiler et 95\% pour le déploiement ; et les scénarios de bout en bout ont prouvé qu'un déploiement complet aboutit réellement sur le cluster, en mode GitHub comme en mode Manifest.
+
+Au terme de cette validation, le constat est clair : les besoins non fonctionnels sont tenus et les objectifs initiaux sont atteints. AIDEN n'est pas restée une belle idée sur le papier ; c'est une plateforme qui fonctionne, qui déploie, qui audite et qui se répare, tout en gardant le code confidentiel. La conclusion générale qui suit revient sur le chemin parcouru et ouvre quelques perspectives.

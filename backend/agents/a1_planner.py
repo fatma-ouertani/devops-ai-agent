@@ -143,7 +143,7 @@ def _build_dag(analysis: dict, strategy: str, deployment_id: str = "unknown") ->
         "agent": "A8",
         "type": "security_image_scan",
         "description": "Scan image Docker (Trivy CVE)",
-        "depends_on": ["task_cicd"],
+        "depends_on": ["task_deploy"],
         "priority": "high",
         "human_in_loop": False,
         "params": {"scan_types": ["trivy"]}

@@ -35,11 +35,11 @@ services:
     container_name: aida-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: aida_db
+      POSTGRES_DB: devops_ai_db
       POSTGRES_USER: aida_user
       POSTGRES_PASSWORD: aida_password_2025
     ports:
-      - "5433:5432"
+      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -57,7 +57,7 @@ services:
     restart: unless-stopped
     command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
     ports:
-      - "6380:6379"
+      - "6379:6379"
     volumes:
       - redis_data:/data
     networks:
@@ -122,7 +122,7 @@ services:
     container_name: aida-prometheus-compose
     restart: unless-stopped
     ports:
-      - "9092:9090"
+      - "9090:9090"
     volumes:
       - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
       - prometheus_data:/prometheus
@@ -144,9 +144,44 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin_2025
       GF_USERS_ALLOW_SIGN_UP: "false"
+      # Autoriser l'embarquement du dashboard dans l'iframe du frontend AIDEN
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_COOKIE_SAMESITE: none
+      # Rendu d'images (export PNG des dashboards) via le service renderer
+      GF_RENDERING_SERVER_URL: http://renderer:8081/render
+      GF_RENDERING_CALLBACK_URL: http://grafana:3000/
     ports:
       - "3000:3000"
     volumes:
       - grafana_data:/var/lib/grafana
+      - ./infrastructure/monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
+      - ./infrastructure/monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
+    networks:
+      - aida-network
+
+  # ── Node Exporter (métriques système pour le dashboard Grafana « Node Exporter Full » #1860) ──
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: aida-node-exporter
+    restart: unless-stopped
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+    ports:
+      - "9100:9100"
+    networks:
+      - aida-network
+
+  # ── Grafana Image Renderer (export PNG des dashboards) ──────────────────────
+  renderer:
+    image: grafana/grafana-image-renderer:latest
+    container_name: aida-grafana-renderer
+    restart: unless-stopped
     networks:
       - aida-network

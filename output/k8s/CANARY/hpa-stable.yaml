@@ -1,15 +1,15 @@
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: flask-app-stable-hpa
+  name: bakerydemo-stable-hpa
   namespace: aida-staging
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: flask-app-stable
-  minReplicas: 19
-  maxReplicas: 38
+    name: bakerydemo-stable
+  minReplicas: 2
+  maxReplicas: 6
   metrics:
   - type: Resource
     resource:

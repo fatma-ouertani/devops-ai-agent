@@ -1,0 +1,29 @@
+\chapter*{CONCLUSION GÉNÉRALE\\ ET PERSPECTIVES}
+\markboth{\MakeUppercase{CONCLUSION GÉNÉRALE}}{}
+\addcontentsline{toc}{chapter}{CONCLUSION GÉNÉRALE ET PERSPECTIVES}
+\adjustmtc
+\thispagestyle{MyStyle}
+
+\section*{Synthèse des réalisations}\label{ccl:synthese}
+
+Ce projet est parti d'une question précise : automatiser la chaîne DevOps de bout en bout à partir d'un besoin exprimé en langage naturel, sans jamais faire sortir le code de l'infrastructure ni retirer à l'humain la décision finale. Pour y répondre, nous avons conçu et réalisé \ac{AIDEN}, une plateforme multi-agents.
+
+Le chemin parcouru suit la logique du rapport. Après avoir situé le besoin et écarté les solutions existantes, nous avons spécifié les acteurs, les besoins et l'architecture, puis nous avons construit la plateforme, brique par brique : neuf agents spécialisés coordonnés par un graphe d'exécution, des modèles de langage exécutés localement et ancrés par un pipeline de recherche documentaire, un backend qui diffuse sa progression en temps réel, une interface complète et un déploiement réel sur un cluster Kubernetes. La validation, menée sur trois niveaux, a confirmé que l'ensemble fonctionne : les diagnostics de l'agent de debug se sont révélés parfaitement fidèles aux faits, l'audit de sécurité pertinent, et les scénarios de déploiement se sont conclus avec succès, aussi bien à partir d'un dépôt GitHub qu'à partir d'un simple manifeste. La réponse à la problématique est donc positive.
+
+\section*{Impact et apports}\label{ccl:impact}
+
+Sur le plan technique, le projet démontre qu'il est possible de bâtir un assistant DevOps autonome sans dépendre d'une intelligence artificielle distante et payante. Le recours à des modèles locaux répond directement à l'enjeu de confidentialité qui préoccupe une entreprise comme Talan, tout en supprimant les coûts d'API. L'architecture multi-agents et l'ancrage documentaire apportent, quant à eux, la robustesse et la fiabilité sans lesquelles un tel outil resterait une curiosité.
+
+Sur le plan personnel, ce stage a été une expérience formatrice. Il m'a permis de monter en compétence sur des domaines de pointe, des systèmes agentiques à la sécurité applicative en passant par l'orchestration Kubernetes, et de mesurer ce que représente la conduite d'un projet d'envergure, de l'idée jusqu'à une solution qui tourne réellement. Au-delà de la technique, il m'a appris la rigueur d'ingénierie et l'importance d'une démarche méthodique.
+
+\section*{Limites identifiées}\label{ccl:limites}
+
+Toute réalisation a ses limites, et il serait malhonnête de les taire. L'exécution des modèles en local, si elle protège les données, reste exigeante en ressources et introduit une latence supérieure à celle d'une grande interface cloud. Le déploiement a été validé sur un unique cluster de \textit{staging}, et non dans un contexte de production à grande échelle. Enfin, l'évaluation automatique de la qualité s'appuie sur un modèle juge lui aussi local, un peu moins précis qu'un très gros modèle de référence, ce qui invite à interpréter les scores avec la prudence qui convient.
+
+\section*{Perspectives à court terme}\label{ccl:perspectives-court}
+
+Plusieurs améliorations sont directement à portée de main. L'intégration d'un fournisseur d'identité complet renforcerait la gestion des accès. L'élargissement du catalogue de frameworks et de langages pris en charge étendrait le champ d'application de la plateforme. Enfin, l'enrichissement continu de la base de connaissances documentaire affinerait encore la qualité des artefacts générés.
+
+\section*{Perspectives à moyen et long terme}\label{ccl:perspectives-long}
+
+À plus longue échéance, \ac{AIDEN} pourrait évoluer vers la gestion de déploiements multi-cloud et multi-cluster, et intégrer un suivi fondé sur les indicateurs \ac{DORA} pour mesurer objectivement la performance de la chaîne de livraison. L'affinage de modèles spécialisés sur les tâches DevOps, ainsi qu'un apprentissage plus poussé tiré de la mémoire des exécutions passées, ouvriraient la voie à une plateforme qui, non contente d'automatiser, s'améliorerait d'elle-même au fil de son usage. Ces pistes dessinent la trajectoire d'un outil appelé à accompagner durablement les équipes dans leur transformation.

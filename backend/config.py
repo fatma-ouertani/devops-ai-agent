@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    aida_apply_k8s: bool = False
+    aida_apply_k8s: bool = True
 
     # ── Application ──────────────────────────────
     app_env: str = "development"
@@ -90,13 +90,47 @@ class Settings(BaseSettings):
     grafana_url: str = "http://localhost:3000"
     grafana_api_key: str = ""
 
+    # ── SonarQube ────────────────────────────────
+    sonarqube_url: str = ""
+    sonarqube_token: str = ""
+
+    # ── DockerHub / Container Registry ──────────
+    dockerhub_username: str = ""   # ex: "ofatma02"
+    dockerhub_token: str = ""      # DockerHub access token (Settings → Security)
+    # Si vides → build local dans minikube uniquement (pas de push)
+
+    # ── Kubernetes (minikube local OU K3s Azure) ────────────────
+    # k8s_mode pilote tout l'agent A4 : "minikube" (local) ou "k3s" (Azure).
+    k8s_mode: str = "minikube"
+    k8s_server: str = "https://172.160.248.111:6443"
+    # Chemin du kubeconfig Azure (requis quand k8s_mode="k3s").
+    k8s_kubeconfig: str = ""
+    # Accès SSH au noeud K3s pour importer l'image dans containerd (mode k3s).
+    # Le mot de passe vit ici/.env, jamais en dur dans le code source.
+    k3s_host: str = "172.160.248.111"
+    k3s_ssh_user: str = "azureuser"
+    k3s_ssh_password: str = ""
+    # NodePort de repli si le Service n'expose pas encore de port.
+    k3s_nodeport_default: int = 30080
+    # Forcer `docker build --no-cache` (rarement utile : le tag unique + pull
+    # Always règlent déjà la staleness ; --no-cache ralentit chaque build).
+    docker_build_no_cache: bool = False
+    # Dernière image déployée (écrite par A4 dans os.environ après push DockerHub,
+    # lue par A8 pour le scan Trivy). Valeur .env = repli au démarrage.
+    last_deployed_image: str = ""
+
     # ── Secrets ──────────────────────────────────
     github_token: str = ""
+
+    # ── AIDA runtime preferences (written by ConfigWindow) ───────────────────
+    aida_default_environment: str = "staging"
+    aida_default_repo_url: str = ""
 
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
         case_sensitive = False
+        extra = "ignore"   # accepte les clés .env inconnues sans crash
 
 
 @lru_cache()

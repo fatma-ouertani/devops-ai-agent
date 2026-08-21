@@ -163,7 +163,7 @@ async def execute_task(task: dict, repo_url: str = None) -> dict:
 
         elif agent == "A4":
             from backend.agents.a4_deployment import run as a4_run
-            return await a4_run(task)
+            return await a4_run(task, repo_url=repo_url or "")
         
         elif agent == "A5":
             from backend.agents.a5_monitoring import run as a5_run

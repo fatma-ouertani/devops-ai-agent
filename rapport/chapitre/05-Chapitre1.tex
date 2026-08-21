@@ -1,0 +1,473 @@
+\chapter{Contexte Général et État de l'Art}\label{chap:contexte}
+\begin{spacing}{1.2}
+\minitoc % Affiche la minitoc du chapitre
+\thispagestyle{MyStyle}
+\end{spacing}
+\clearpage
+
+\section{Introduction}\label{sec:ch1-intro}
+
+Livrer plus vite, sans jamais casser la production : c'est la promesse du \textit{DevOps}, cette culture qui a soudé le développement logiciel et l'exploitation en une seule chaîne continue. Les organisations y ont massivement investi, au point que les outils d'intégration et de déploiement continus (\ac{CICD}) font aujourd'hui partie du quotidien des équipes. Un constat s'impose pourtant : derrière chaque pipeline, il y a toujours un ingénieur qui l'a écrit à la main. Rédiger l'infrastructure, configurer les workflows, déployer sur un orchestrateur de conteneurs, auditer la sécurité : autant de tâches qui réclament encore une expertise pointue et beaucoup de temps. L'arrivée des grands modèles de langage (\ac{LLM}) et des agents d'\ac{IA} autonomes vient rebattre les cartes : pour la première fois, on peut imaginer des outils qui ne se contentent pas d'exécuter des instructions, mais qui comprennent une intention et fabriquent eux-mêmes les artefacts techniques.
+
+Ce premier chapitre plante le décor du projet \ac{AIDEN} en suivant une progression volontairement naturelle. Nous présentons d'abord le \textbf{contexte} du stage : l'entreprise d'accueil et la structure d'innovation où le projet a vu le jour. Nous dressons ensuite un \textbf{état de l'art} et une étude de l'existant, afin de comprendre ce que les solutions actuelles savent faire et, surtout, où elles s'arrêtent. De leurs \textbf{limites} émergera la \textbf{problématique} à laquelle ce travail répond. Nous présentons alors la \textbf{solution proposée}, AIDEN, puis la \textbf{méthodologie} suivie pour la développer, avant de conclure.
+
+\section{Contexte Général du Projet}\label{sec:contexte-general}
+
+Un projet ne se conçoit jamais dans le vide : il porte la marque du lieu où il naît. Avant d'analyser l'existant et de présenter notre solution, il est donc naturel de décrire le cadre professionnel du stage : le groupe Talan et sa filiale Talan Tunisie Consulting, puis la structure d'innovation interne où \ac{AIDEN} a vu le jour.
+
+\subsection{Organisation d'accueil}\label{subsec:organisation}
+
+\subsubsection{Présentation du groupe Talan}\label{subsubsec:presentation-talan}
+
+Fondé en 2002 et installé à Paris, Talan est un groupe international de conseil en technologies et en transformation. En une vingtaine d'années, ce qui n'était au départ qu'un cabinet français est devenu un acteur mondial du numérique : plus de 6\,000 collaborateurs et une présence dans 21 pays sur cinq continents~\cite{talan}. Le groupe accompagne ses clients de la stratégie jusqu'à la mise en œuvre, sous une devise qui lui tient lieu de boussole, l'« \textit{Innovation Positive} », l'idée de mettre la technologie au service du progrès humain et sociétal. Ses terrains de prédilection : le conseil en management, la \textit{Data} et l'intelligence artificielle, le cloud, la cybersécurité et l'automatisation intelligente.
+
+\begin{figure}[H]%
+    \center%
+    \includegraphics[width=6cm]{images/Logo_Talan.png}%
+    \caption{Logo du groupe Talan}%
+    \label{fig:logo-talan}%
+\end{figure}
+
+\subsubsection{Talan Tunisie et l'Innovation Factory}\label{subsubsec:innovation-factory}
+
+Concrètement, l'activité du groupe se répartit entre plusieurs pôles complémentaires : le conseil en transformation, l'ingénierie des systèmes d'information, la valorisation de la donnée et, de manière croissante, l'intelligence artificielle appliquée aux métiers. Cette diversité, adossée à une forte culture de recherche, explique que des sujets exploratoires comme celui de ce stage y trouvent naturellement leur place.
+
+Le groupe accorde en effet une place importante à la recherche et au développement, qu'il envisage comme un moteur de différenciation plutôt que comme un simple centre de coût. Cet état d'esprit se retrouve jusque dans sa devise, l'« Innovation Positive », qui associe l'ambition technologique à une exigence de responsabilité sociétale et environnementale.
+
+C'est chez Talan Tunisie Consulting que s'est déroulé le stage. La filiale joue un double rôle : centre de delivery pour des projets internationaux, mais aussi pôle d'innovation à part entière. En 2017, elle s'est dotée de la \textit{Talan Innovation Factory}, un département dont la mission tient en une phrase : transformer des idées émergentes en solutions technologiques à forte valeur ajoutée. On y explore des sujets de pointe : intelligence artificielle, informatique quantique, blockchain, Internet des objets, science des données. AIDEN est né dans ce terreau, un environnement qui encourage l'expérimentation et la recherche appliquée.
+
+Au sein de cette structure, les projets ne suivent pas un cahier des charges figé : ils partent souvent d'une intuition, d'une veille technologique ou d'un besoin client émergent, puis mûrissent par prototypage rapide. Cette manière de travailler, à mi-chemin entre la recherche appliquée et l'ingénierie produit, offre un terrain idéal pour un projet de fin d'études ambitieux comme \ac{AIDEN}, où il fallait à la fois explorer des technologies récentes et livrer une solution qui fonctionne réellement.
+
+\subsubsection{Bootcamp d'intégration GenAI \& Cybersécurité}\label{subsubsec:bootcamp}
+
+Le stage a commencé par un bootcamp d'intégration intensif de quatre semaines, monté par l'Innovation Factory à la croisée de l'intelligence artificielle et de la cybersécurité. Le mot d'ordre : « \textit{learning by doing} ». Concrètement, chaque semaine se terminait par la livraison d'un prototype qui fonctionne pour de bon. Le programme reposait sur quatre piliers : (i) les fondamentaux de l'IA, du \textit{Machine Learning} et du \textit{Deep Learning} ; (ii) le traitement automatique du langage naturel (\ac{NLP}) et les grands modèles de langage (\ac{LLM}) ; (iii) les systèmes agentiques et multi-agents, travaillés à travers un défi de déploiement sécurisé ; et (iv) les technologies émergentes, blockchain et informatique quantique en tête. C'est le troisième pilier, celui de l'orchestration multi-agents et du déploiement sécurisé, qui a directement semé l'idée d'AIDEN. Mais ce bootcamp a apporté autre chose que des connaissances techniques : la rigueur d'ingénierie et les réflexes de travail collectif sans lesquels un tel projet ne tient pas.
+
+% TODO: si tu le souhaites, ajoute ici tes propres projets/contributions réalisés pendant le bootcamp.
+
+Fort de cette immersion, et pour situer précisément la contribution du projet, nous avons entrepris d'étudier les solutions existantes, ce qui fait l'objet de la section suivante.
+
+\section{État de l'Art et Étude de l'Existant}\label{sec:etat-art}
+
+Pour comprendre l'apport d'une nouvelle solution, il faut d'abord regarder ce qui existe déjà. Cette section commence par poser, à l'intention du lecteur non spécialiste, les concepts fondamentaux du domaine. Elle passe ensuite en revue les solutions actuelles, que nous rangeons en deux grandes familles : d'un côté les \textit{outils DevOps traditionnels} (CI/CD et GitOps), qui exécutent fidèlement des processus définis à la main par les ingénieurs ; de l'autre les \textit{agents d'intelligence artificielle} récents, bâtis sur les \ac{LLM}, qui cherchent à comprendre une demande formulée en langage naturel. Une analyse comparative, puis un bilan de leurs limites, concluront cette étude de l'existant.
+
+\subsection{Concepts fondamentaux}\label{subsec:concepts-fondamentaux}
+
+Avant d'entrer dans le détail des outils, il est utile de poser quelques concepts, car ce sont eux qui reviendront tout au long du rapport. Le lecteur qui n'est pas spécialiste du domaine y trouvera les clés nécessaires à la compréhension de la suite.
+
+\paragraph{Le cycle DevOps.} Le DevOps ne se réduit pas à une liste d'outils : c'est avant tout un cycle continu, sans début ni fin réels, qui enchaîne la planification, le codage, la construction, les tests, la mise à disposition, le déploiement, l'exploitation et la supervision. Le retour d'expérience de la supervision réalimente la planification suivante, ce qui referme la boucle. Le~\autoref{fig:cycle-devops} en donne la représentation classique. AIDEN s'insère précisément dans les étapes les plus techniques de ce cycle, de la construction jusqu'à la supervision.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.62\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  st/.style={draw=reportType, fill=tableRow1!40, rounded corners=3pt, minimum width=1.9cm, minimum height=0.75cm, align=center}]
+\def\R{3.3}
+\node[st] (s0) at (90:\R)   {Plan};
+\node[st] (s1) at (45:\R)   {Code};
+\node[st] (s2) at (0:\R)    {Build};
+\node[st] (s3) at (-45:\R)  {Test};
+\node[st] (s4) at (-90:\R)  {Release};
+\node[st] (s5) at (-135:\R) {Deploy};
+\node[st] (s6) at (180:\R)  {Operate};
+\node[st] (s7) at (135:\R)  {Monitor};
+\foreach \a/\b in {s0/s1,s1/s2,s2/s3,s3/s4,s4/s5,s5/s6,s6/s7,s7/s0}{
+  \draw[-{Stealth[length=2.6mm]}, draw=reportType, line width=1pt] (\a) to[bend right=12] (\b);
+}
+\node[align=center, font=\bfseries\color{reportType}] at (0,0) {Cycle\\DevOps};
+\end{tikzpicture}%
+}
+\caption{Le cycle DevOps et ses étapes d'automatisation}
+\label{fig:cycle-devops}
+\end{figure}
+
+\paragraph{Les grands modèles de langage.} Un grand modèle de langage (\ac{LLM}) est un réseau de neurones entraîné sur d'immenses corpus de texte, capable de prédire le mot suivant et, de proche en proche, de générer du langage cohérent. Au-delà de la simple conversation, ces modèles savent produire du code et suivre des instructions structurées. Leur principale faiblesse reste la tendance à « halluciner », c'est-à-dire à inventer des réponses plausibles mais fausses, ce qui impose des garde-fous lorsqu'on les met au service d'une tâche critique.
+
+\paragraph{Les agents et les systèmes multi-agents.} On parle d'agent lorsqu'un \ac{LLM} est doté d'une autonomie et d'outils : il raisonne sur un objectif, décide d'actions et les exécute. Un système multi-agents va plus loin en faisant collaborer plusieurs agents spécialisés, chacun responsable d'une sous-tâche. Cette approche, inspirée de la division du travail, améliore la robustesse et permet d'affecter à chaque agent le modèle le mieux adapté à son rôle.
+
+\paragraph{La génération augmentée par récupération (RAG).} La \ac{RAG}~\cite{rag} est une technique qui consiste à fournir au modèle, au moment de la génération, des extraits pertinents tirés d'une base de connaissances. Le modèle ne répond plus « de mémoire » mais s'appuie sur des documents fiables, ce qui réduit fortement les hallucinations et ancre les réponses dans des faits vérifiables.
+
+\paragraph{Le graphe acyclique dirigé (DAG).} Enfin, lorsque des tâches dépendent les unes des autres, on les modélise par un graphe orienté sans cycle (\ac{DAG}). Un \textit{tri topologique} sur ce graphe fournit un ordre d'exécution valide, garantissant qu'aucune tâche ne démarre avant que ses prérequis soient satisfaits. C'est ce mécanisme qui orchestre les agents d'AIDEN.
+
+\subsection{Outils DevOps existants}\label{subsec:outils-devops}
+
+Ces outils forment le socle de l'automatisation logicielle moderne, et pour cause : ils sont fiables, éprouvés, prévisibles. Leur principe est \textit{déclaratif} ou \textit{scripté} : l'ingénieur décrit noir sur blanc les étapes du pipeline ou l'état visé du système, puis l'outil rejoue ces instructions à l'identique, autant de fois qu'il le faut. Le revers de cette belle fiabilité, c'est qu'il faut d'abord tout écrire, puis tout maintenir : rien n'est deviné, tout est configuré par un humain.
+
+\subsubsection{Outils CI/CD (Jenkins, GitLab CI, GitHub Actions)}\label{subsubsec:outils-cicd}
+
+Dès qu'une modification est poussée sur le dépôt, ces outils prennent le relais : ils construisent l'application, la testent et la livrent, sans intervention manuelle. Trois d'entre eux dominent le marché.
+
+\textbf{Jenkins}~\cite{jenkins} est le vétéran du genre : un serveur d'automatisation open source qui doit sa longévité à son extensibilité. Des milliers de plugins, des pipelines écrits en Groovy dans un \textit{Jenkinsfile} : on peut presque tout faire avec. Cette puissance a toutefois un prix : il faut l'héberger soi-même, l'entretenir régulièrement et accepter une configuration qui devient vite touffue.
+
+\textbf{GitLab CI/CD}~\cite{gitlabci} joue au contraire la carte de l'intégration totale : tout se passe dans GitLab. Le pipeline vit dans un fichier \texttt{.gitlab-ci.yml} versionné avec le code et exécuté par des \textit{runners}. On y gagne en simplicité de mise en route, mais on s'attache du même coup à l'écosystème GitLab.
+
+\textbf{GitHub Actions}~\cite{ghactions} suit la même philosophie : des workflows en YAML, déclenchés par les événements du dépôt (un \textit{push}, une \textit{pull request}\dots). Sa force tient à son \textit{marketplace} d'actions réutilisables et à son intégration transparente à GitHub, ce qui en a fait l'un des choix les plus répandus. C'est d'ailleurs cette technologie que retiendra la solution proposée pour générer automatiquement ses pipelines.
+
+Ces trois outils sont matures et robustes, mais ils butent tous sur la même limite : le pipeline doit être \textbf{écrit et maintenu de bout en bout par un humain}. Aucun ne « comprend » vraiment le dépôt qu'il traite ; aucun n'est capable de choisir seul la stratégie d'automatisation qui conviendrait à tel ou tel projet.
+
+\subsubsection{Outils GitOps (ArgoCD, Flux)}\label{subsubsec:outils-gitops}
+
+Le GitOps pousse la logique DevOps un cran plus loin : c'est désormais le dépôt Git qui fait autorité sur l'état du système, et lui seul. Un contrôleur compare en continu ce qui est décrit dans Git à ce qui tourne réellement dans le cluster ; au moindre écart, il corrige de lui-même pour ramener le système à l'état déclaré.
+
+\textbf{Argo CD}~\cite{argocd} en est le représentant le plus connu : un contrôleur déclaratif pour Kubernetes~\cite{kubernetes} (\ac{K8s}) qui aligne l'état des applications sur celui du cluster, avec en prime une interface graphique pour suivre les déploiements. \textbf{Flux}~\cite{flux}, hébergé par la \textit{Cloud Native Computing Foundation}, offre la même réconciliation continue, cette fois sous la forme d'une boîte à outils modulaire.
+
+Ces outils sont excellents pour déployer et maintenir l'état d'un système, mais ils arrivent \textbf{en bout de chaîne} : encore faut-il que les manifestes Kubernetes et la configuration d'infrastructure existent déjà. Autrement dit, ils réconcilient mais ne \textit{créent} rien : impossible de partir d'un simple besoin exprimé pour en déduire les artefacts.
+
+\subsection{Agents IA pour l'automatisation DevOps}\label{subsec:agents-ia}
+
+Avec l'essor des grands modèles de langage est apparue une famille d'outils d'un genre nouveau : des agents capables de raisonner sur une tâche, de la découper en étapes et de produire du code. Leur promesse est séduisante : combler enfin le fossé entre ce que l'utilisateur \textit{veut} et ce qu'il faut \textit{faire} techniquement pour y parvenir.
+
+\subsubsection{GitHub Copilot, Devin, AutoGPT}\label{subsubsec:copilot-devin}
+
+\textbf{GitHub Copilot}~\cite{copilot} s'installe directement dans l'éditeur et suggère du code au fil de la frappe, tel un « binôme » qui devine la suite. C'est redoutablement efficace pour écrire, mais son horizon s'arrête là : Copilot ne pilote pas un déploiement de A à Z, et il attend toujours que le développeur prenne l'initiative.
+
+\textbf{Devin}~\cite{devin}, que Cognition AI présente comme un « ingénieur logiciel autonome », va nettement plus loin : il planifie et mène des tâches de développement entières. Le problème est ailleurs : c'est une solution généraliste, fermée et hébergée dans le cloud. Pour une entreprise qui manipule du code sensible, confier ses dépôts à des serveurs tiers soulève d'emblée des questions de confidentialité et de souveraineté des données.
+
+\textbf{AutoGPT}~\cite{autogpt}, enfin, est un agent expérimental qui enchaîne les appels à un LLM jusqu'à atteindre l'objectif qu'on lui a fixé. On lui doit d'avoir popularisé l'idée de « boucle agentique », mais il reste fragile et généraliste : ni spécialisation DevOps, ni garde-fous de sécurité, et surtout aucun ancrage factuel sur une base de connaissances qui l'empêcherait d'inventer.
+
+\subsection{Analyse comparative des solutions}\label{subsec:positionnement-aida}
+
+Le~\autoref{tab:comparatif} met tout cela en regard : il confronte les solutions les plus représentatives de chaque famille sur sept critères que nous jugeons réellement discriminants, et fait figurer, en dernière ligne, la couverture visée par notre solution. La mention « Part. » y signale un support partiel, ou seulement indirect, de la fonctionnalité.
+
+\newcommand{\oui}{\textcolor{green!55!black}{\textbf{Oui}}}
+\newcommand{\non}{\textcolor{red!70!black}{Non}}
+\newcommand{\partiel}{\textcolor{orange!90!black}{Part.}}
+
+\begingroup
+\renewcommand{\arraystretch}{1.35}
+\footnotesize
+\begin{longtable}{|p{2.4cm}|>{\centering\arraybackslash}p{1.4cm}|>{\centering\arraybackslash}p{1.6cm}|>{\centering\arraybackslash}p{1.1cm}|>{\centering\arraybackslash}p{1.7cm}|>{\centering\arraybackslash}p{1.5cm}|>{\centering\arraybackslash}p{1.9cm}|>{\centering\arraybackslash}p{1.3cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Solution} & \textbf{Langage naturel} & \textbf{Multi-\newline agents} & \textbf{RAG} & \textbf{Génération artefacts} & \textbf{Sécurité intégrée} & \textbf{Auto-\newline réparation} & \textbf{LLM local} \\
+\hline
+\endfirsthead
+\multicolumn{8}{c}{\tablename\ \thetable\ -- \textit{suite}}\\
+\hline
+\rowcolor{tableRow1}
+\textbf{Solution} & \textbf{Langage naturel} & \textbf{Multi-\newline agents} & \textbf{RAG} & \textbf{Génération artefacts} & \textbf{Sécurité intégrée} & \textbf{Auto-\newline réparation} & \textbf{LLM local} \\
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Analyse comparative des solutions existantes et positionnement d'AIDEN}\label{tab:comparatif}\\
+\endlastfoot
+Jenkins & \non & \non & \non & \non & \partiel & \non & --- \\
+\hline
+GitLab CI & \non & \non & \non & \non & \partiel & \non & --- \\
+\hline
+GitHub Actions & \non & \non & \non & \non & \partiel & \non & --- \\
+\hline
+Argo CD / Flux & \non & \non & \non & \non & \non & \partiel & --- \\
+\hline
+GitHub Copilot & \oui & \non & \non & \partiel & \non & \non & \non \\
+\hline
+Devin & \oui & \partiel & \non & \oui & \non & \partiel & \non \\
+\hline
+AutoGPT & \oui & \partiel & \partiel & \partiel & \non & \non & \partiel \\
+\hline
+\rowcolor{Gris2}
+\textbf{AIDEN} & \oui & \oui & \oui & \oui & \oui & \oui & \oui \\
+\hline
+\end{longtable}
+\endgroup
+
+La lecture du tableau est éclairante : chaque famille laisse plusieurs cases vides. Les outils traditionnels ne comprennent pas le langage naturel et ne génèrent rien par eux-mêmes ; les assistants et agents d'IA, de leur côté, couvrent une partie du besoin mais sacrifient soit la spécialisation DevOps, soit la confidentialité. Aucune solution, prise isolément, ne coche l'ensemble des cases.
+
+\subsection{Limites des solutions existantes}\label{subsec:limites-solutions}
+
+Mis bout à bout, ce panorama laisse apparaître un fossé qui ne se referme jamais tout à fait :
+
+\begin{itemize}
+    \item les outils CI/CD et GitOps sont fiables, mais \textbf{purement exécutifs} : toute la logique d'automatisation reste à écrire et à entretenir à la main, sans la moindre compréhension du projet ;
+    \item les assistants de code comme Copilot demeurent \textbf{centrés sur l'écriture}, sans jamais embrasser le déploiement dans son ensemble ;
+    \item quant aux agents autonomes généralistes (Devin, AutoGPT), ils sont soit \textbf{fermés et hébergés dans le cloud}, soit \textbf{fragiles et non spécialisés}, et n'embarquent ni ancrage documentaire (\ac{RAG}) ni audit de sécurité.
+\end{itemize}
+
+Le vrai manque n'est pas telle ou telle fonctionnalité prise isolément, mais leur \emph{réunion}. Aucune des solutions étudiées ne rassemble sous un même toit tout ce qui suit : une \textbf{entrée en langage naturel}, une \textbf{orchestration multi-agents} spécialisée, un \textbf{ancrage RAG} sur une base de connaissances DevOps, la \textbf{génération complète} des artefacts (IaC, CI/CD, manifestes K8s), un \textbf{audit de sécurité intégré}, une \textbf{boucle d'auto-réparation} et des \textbf{LLM exécutés localement} pour préserver la confidentialité.
+
+Cette convergence de manques n'est pas un hasard : elle traduit une tension de fond entre deux mondes qui ont longtemps évolué séparément. D'un côté, l'ingénierie DevOps a bâti des outils déterministes, prévisibles, pensés pour la production ; de l'autre, l'intelligence artificielle générative a apporté la souplesse du langage naturel, mais au prix d'une part d'incertitude. Réunir les deux suppose de dompter cette incertitude, c'est-à-dire d'encadrer le modèle par des garde-fous stricts.
+
+L'essor récent des \textit{frameworks} agentiques, comme LangChain et LangGraph, a rendu cette réunion techniquement accessible. Ces bibliothèques fournissent les briques nécessaires pour enchaîner des appels de modèles, leur confier des outils et coordonner plusieurs agents. Elles ne règlent toutefois ni la question de la confidentialité, ni celle de la spécialisation DevOps, ni celle de l'ancrage factuel. C'est de ce constat que naît la problématique du projet.
+
+\section{Problématique}\label{sec:problematique}
+
+Les limites que nous venons d'exposer dessinent en creux un besoin précis. Aucune solution existante ne permet, aujourd'hui, d'automatiser la chaîne DevOps dans son intégralité à partir d'un simple besoin exprimé en langage naturel, tout en gardant le code confidentiel et l'humain maître des décisions sensibles. La question qui structure ce travail peut donc se formuler ainsi : \textbf{comment concevoir une plateforme capable de comprendre une intention exprimée en langage naturel et d'en dériver, de bout en bout, une chaîne DevOps complète (infrastructure, pipelines, déploiement, sécurité et supervision), sans jamais exposer le code à l'extérieur et sans retirer à l'ingénieur le contrôle des actions critiques ?}
+
+Répondre à cette question soulève plusieurs défis imbriqués : comprendre une demande souvent imprécise, fiabiliser des modèles réputés pour halluciner, coordonner des tâches fortement dépendantes les unes des autres, et concilier l'automatisation avec les exigences de sécurité et de confidentialité propres à une entreprise. C'est l'ensemble de ces défis que la solution présentée dans la section suivante s'attache à relever.
+
+\section{Présentation de la Solution Proposée}\label{sec:solution-proposee}
+
+C'est en réponse à cette problématique qu'est née \ac{AIDEN} : une plateforme multi-agents qui automatise la chaîne DevOps de bout en bout, à partir d'un simple besoin formulé en langage naturel. Là où les outils traditionnels se bornent à exécuter des processus écrits à la main, et où les agents d'IA existants sont soit cantonnés au code, soit généralistes et fermés, AIDEN se place ailleurs : c'est une \textbf{plateforme multi-agents spécialisée DevOps} qui prend en charge la chaîne entière. On lui décrit un besoin en langage naturel, et elle enchaîne : analyse du dépôt, planification des tâches, génération de l'infrastructure, des pipelines et des manifestes, déploiement sur Kubernetes, audit de sécurité, puis correction automatique des erreurs rencontrées. Le point décisif reste l'exécution des \ac{LLM} en local, via Ollama : le code ne quitte jamais l'infrastructure, ce qui préserve sa \textbf{confidentialité} et la \textbf{souveraineté des données}, un argument qui pèse lourd chez un acteur comme Talan. Nous en donnons ici une vue d'ensemble, avant de justifier théoriquement nos choix de conception, puis de délimiter les objectifs et le périmètre du projet.
+
+\subsection{Vue d'ensemble de la plateforme AIDEN}\label{subsec:vue-ensemble}
+
+AIDEN s'organise en couches, de l'utilisateur tout en haut jusqu'aux cibles d'exécution tout en bas. L'utilisateur exprime son besoin depuis une interface React ; le backend FastAPI se charge du routage, du streaming temps réel et de la sécurité ; l'orchestrateur (agent A0) analyse le dépôt et bâtit un graphe d'exécution (\ac{DAG}) qui coordonne huit agents spécialisés ; enfin, une couche d'IA et de données (LLM locaux, RAG, mémoire) alimente ces agents, qui agissent à leur tour sur les cibles, à savoir les dépôts GitHub et le cluster Kubernetes. Le~\autoref{fig:archi-aida} donne à voir cette organisation d'ensemble.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\small,
+  comp/.style={draw=Gris1, rounded corners=3pt, minimum width=2.9cm, minimum height=1.15cm, align=center, fill=white, font=\footnotesize},
+  agent/.style={draw=Gris1, rounded corners=3pt, minimum width=1.7cm, minimum height=1.25cm, align=center, fill=white, font=\footnotesize},
+  user/.style={draw=reportType, line width=0.7pt, rounded corners=4pt, minimum width=9.5cm, minimum height=1.25cm, align=center, fill=tableRow1},
+  core/.style={draw=reportType, line width=0.7pt, rounded corners=4pt, minimum width=12.5cm, minimum height=1.35cm, align=center, fill=reportType, text=white},
+  title/.style={font=\bfseries\color{reportType}},
+  frame/.style={draw=reportType!60, rounded corners=7pt, inner sep=0.42cm, line width=0.7pt},
+  flow/.style={-{Stealth[length=3.4mm, width=3mm]}, line width=1.3pt, draw=reportType}
+]
+% ---------- Couche Utilisateur ----------
+\node[user] (user) at (0,0) {\textbf{Utilisateur (4 rôles)}\\[2pt] {\footnotesize Admin \enspace$\bullet$\enspace Ops \enspace$\bullet$\enspace Développeur \enspace$\bullet$\enspace Viewer}};
+
+% ---------- Frontend ----------
+\node[title] (ftit) at (0,-2.15) {Frontend React};
+\node[comp] (f1) at (-5.4,-3.25) {Chat\\conversationnel};
+\node[comp] (f2) at (-1.8,-3.25) {Dashboard\\temps réel};
+\node[comp] (f3) at ( 1.8,-3.25) {Fenêtre de\\sécurité};
+\node[comp] (f4) at ( 5.4,-3.25) {Historique\\\& analytiques};
+
+% ---------- Backend ----------
+\node[title] (btit) at (0,-5.75) {Backend FastAPI};
+\node[comp] (b1) at (-5.4,-6.85) {API REST};
+\node[comp] (b2) at (-1.8,-6.85) {Streaming\\SSE};
+\node[comp] (b3) at ( 1.8,-6.85) {Auth JWT\\(Keycloak)};
+\node[comp] (b4) at ( 5.4,-6.85) {Secrets\\(Vault)};
+
+% ---------- Orchestrateur A0 ----------
+\node[core] (a0) at (0,-9.35) {\textbf{Orchestrateur A0}\\[2pt] {\footnotesize Analyzer (EXIST / INCOMPLETE / INCORRECT / ABSENT) \enspace$\bullet$\enspace Intent Compiler \enspace$\bullet$\enspace DAG}};
+
+% ---------- Agents ----------
+\node[title] (atit) at (0,-11.75) {Agents spécialisés (orchestrés par le DAG)};
+\node[agent] (a1) at (-7,-12.95) {\textbf{A1}\\Planner};
+\node[agent] (a2) at (-5,-12.95) {\textbf{A2}\\IaC};
+\node[agent] (a3) at (-3,-12.95) {\textbf{A3}\\CI/CD};
+\node[agent] (a4) at (-1,-12.95) {\textbf{A4}\\Déploiement};
+\node[agent] (a5) at ( 1,-12.95) {\textbf{A5}\\Monitoring};
+\node[agent] (a6) at ( 3,-12.95) {\textbf{A6}\\Debug};
+\node[agent] (a7) at ( 5,-12.95) {\textbf{A7}\\Feedback};
+\node[agent] (a8) at ( 7,-12.95) {\textbf{A8}\\Sécurité};
+
+% ---------- Couche IA & Données ----------
+\node[title] (itit) at (0,-15.45) {Couche IA \& Données};
+\node[comp, minimum width=3.1cm] (i1) at (-5.55,-16.55) {Ollama\\(LLM locaux)};
+\node[comp, minimum width=3.1cm] (i2) at (-1.85,-16.55) {RAG\\ChromaDB};
+\node[comp, minimum width=3.1cm] (i3) at ( 1.85,-16.55) {Mémoire\\PostgreSQL};
+\node[comp, minimum width=3.1cm] (i4) at ( 5.55,-16.55) {Cache\\Redis};
+
+% ---------- Cibles ----------
+\node[title] (ttit) at (0,-19.05) {Cibles d'exécution};
+\node[comp, minimum width=3.7cm] (t1) at (-2.4,-20.15) {Dépôts\\GitHub};
+\node[comp, minimum width=3.7cm] (t2) at ( 2.4,-20.15) {Cluster K3s\\(Azure)};
+
+% ---------- Cadres (arriere-plan) ----------
+\begin{scope}[on background layer]
+  \node[frame, fill=tableRow1!35, fit=(ftit)(f1)(f4)] (frontend) {};
+  \node[frame, fill=tableRow1!35, fit=(btit)(b1)(b4)] (backend) {};
+  \node[frame, fill=reportType!10, fit=(atit)(a1)(a8)] (agents) {};
+  \node[frame, fill=Gris2, fit=(itit)(i1)(i4)] (ia) {};
+  \node[frame, fill=Gris2, fit=(ttit)(t1)(t2)] (targets) {};
+\end{scope}
+
+% ---------- Flux entre couches ----------
+\draw[flow] (user) -- (frontend);
+\draw[{Stealth[length=3.4mm, width=3mm]}-{Stealth[length=3.4mm, width=3mm]}, line width=1.3pt, draw=reportType]
+      (frontend) -- (backend) node[midway, fill=white, inner sep=2pt, font=\footnotesize\bfseries, text=reportType] {SSE};
+\draw[flow] (backend) -- (a0);
+\draw[flow] (a0) -- (agents);
+\draw[flow] (agents) -- (ia);
+\draw[flow] (ia) -- (targets);
+\end{tikzpicture}%
+}
+\caption{Architecture globale de la plateforme AIDEN}
+\label{fig:archi-aida}
+\end{figure}
+
+Ce schéma se lit de haut en bas, en suivant le trajet d'une requête. Tout part de l'utilisateur et de ses quatre rôles, qui dialoguent avec le frontend React. Celui-ci communique avec le backend FastAPI, le \ac{SSE} assurant le retour d'information en temps réel. Le backend confie ensuite la demande à l'orchestrateur (agent A0), le chef d'orchestre qui analyse le dépôt, compile l'intention et construit le \ac{DAG}. Ce graphe coordonne les huit agents spécialisés, lesquels s'appuient sur la couche d'IA et de données (Ollama, ChromaDB, PostgreSQL, Redis) pour agir, au bout de la chaîne, sur les deux cibles : les dépôts GitHub et le cluster K3s. Chaque cadre du schéma correspond ainsi à une responsabilité distincte, ce qui rend l'ensemble modulaire et facile à faire évoluer.
+
+\subsection{Justifications théoriques}\label{subsec:justifications}
+
+Les choix de conception d'AIDEN reposent sur des fondements théoriques établis, que nous justifions ci-après.
+
+\paragraph{Architecture multi-agents.} Nous aurions pu tout confier à un unique agent monolithique. Nous avons délibérément fait l'inverse : une architecture multi-agents où chacun n'assume qu'une seule responsabilité (analyser, planifier, provisionner l'infrastructure, déployer, auditer la sécurité\dots). Cette \textit{séparation des préoccupations} a trois vertus très concrètes : elle rend le système plus robuste (quand un agent tombe, la panne ne se propage pas), elle permet de spécialiser finement chaque composant, et elle autorise à confier chaque tâche au modèle de langage qui lui convient le mieux.
+
+\paragraph{Orchestration par graphe acyclique dirigé (DAG).} Les tâches DevOps ne sont pas indépendantes, loin de là : impossible de déployer avant d'avoir provisionné l'infrastructure, ou d'auditer avant que les artefacts existent. AIDEN représente donc ces dépendances sous forme de \ac{DAG}, puis applique un \textit{tri topologique} pour en déduire un ordre d'exécution valide : chaque tâche n'est déclenchée qu'une fois tous ses prérequis satisfaits.
+
+\paragraph{Ancrage documentaire par RAG.} Les \ac{LLM} ont un défaut bien connu : ils « hallucinent », c'est-à-dire qu'ils inventent avec aplomb des réponses fausses. Pour fiabiliser les artefacts produits, AIDEN s'appuie sur la \ac{RAG}. Avant de générer un pipeline ou un manifeste, l'agent va d'abord chercher les extraits pertinents dans une base de connaissances DevOps indexée dans ChromaDB, et s'en sert comme contexte factuel. Le résultat : moins d'erreurs, et des artefacts nettement plus conformes aux bonnes pratiques.
+
+\paragraph{Modèles de langage locaux.} AIDEN fait tourner ses modèles en local, via Ollama, sans jamais appeler d'API cloud. Ce parti pris n'a rien d'anodin : le code reste sur place, ce qui garantit sa \textbf{confidentialité} et la \textbf{souveraineté des données} ; il supprime au passage les coûts d'API récurrents et la dépendance à un fournisseur externe. Pour une entreprise comme Talan, qui traite des projets confidentiels, ce n'est pas un critère négociable.
+
+\paragraph{Maintien de l'humain dans la boucle (\textit{Human-in-the-loop}).} Fidèle à une logique \textit{Zero Trust}, AIDEN ne fait confiance à personne par défaut : les actions critiques, à commencer par le déploiement, exigent un feu vert humain explicite. Cette supervision s'appuie sur une authentification à quatre rôles (Keycloak/JWT) et sur une gestion centralisée des secrets confiée à Vault.
+
+\subsection{Objectifs et périmètre du projet}\label{subsec:objectifs-perimetre}
+
+\subsubsection{Objectifs}\label{subsubsec:objectifs}
+
+L'objectif principal tient en une phrase : \textbf{automatiser la chaîne DevOps de bout en bout à partir d'un besoin exprimé en langage naturel}. Il se décline ensuite en plusieurs objectifs plus concrets :
+
+\begin{itemize}
+    \item analyser automatiquement un dépôt de code pour en déduire la pile technologique et l'état des artefacts existants ;
+    \item interpréter l'intention de l'utilisateur et planifier les tâches sous forme de DAG ;
+    \item générer l'infrastructure (Terraform), les pipelines CI/CD (GitHub Actions) et les manifestes Kubernetes ;
+    \item déployer l'application sur un cluster Kubernetes avec validation humaine ;
+    \item auditer la sécurité du code et des configurations à l'aide de plusieurs outils spécialisés ;
+    \item détecter et corriger automatiquement les erreurs grâce à une boucle d'auto-réparation et une analyse 5-Why ;
+    \item apprendre des exécutions passées via une mémoire épisodique.
+\end{itemize}
+
+\subsubsection{Périmètre}\label{subsubsec:perimetre}
+
+Tout projet doit savoir dire non. Le~\autoref{tab:perimetre} trace donc la frontière : ce que ce travail couvre, et ce qu'il laisse volontairement de côté.
+
+\begingroup
+\renewcommand{\arraystretch}{1.35}
+\begin{longtable}{|p{7.6cm}|p{7.6cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{Inclus dans le périmètre} & \textbf{Hors périmètre} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{tableRow1}
+\textbf{Inclus dans le périmètre} & \textbf{Hors périmètre} \\
+\hline
+\endhead
+\hline
+\endfoot
+Génération de Terraform, de workflows GitHub Actions et de manifestes Kubernetes & Support exhaustif de tous les langages et frameworks du marché \\
+\hline
+Déploiement automatisé sur un cluster Kubernetes K3s hébergé sur une machine virtuelle Azure (environnement de \textit{staging}) & Déploiement multi-cloud en production à très grande échelle et gestion multi-cluster \\
+\hline
+Audit de sécurité multi-outils (Bandit, Checkov, Trivy, OPA, SonarQube) & Tests de pénétration offensifs et certification de conformité réglementaire \\
+\hline
+Exécution de LLM locaux via Ollama & Entraînement ou \textit{fine-tuning} de modèles de langage propres \\
+\hline
+Interface React avec authentification à quatre rôles & Gestion multi-tenant et facturation des utilisateurs \\
+\hline
+\caption{Périmètre du projet AIDEN}\label{tab:perimetre}
+\end{longtable}
+\endgroup
+
+\section{Méthodologie de Travail}\label{sec:methodologie-travail}
+
+Après avoir présenté la solution, il reste à décrire la manière dont elle a été développée. Le pilotage du projet a reposé sur une approche agile, concrétisée par la méthode \textit{Kanban}, dont nous détaillons d'abord les principes et le \textit{backlog}, avant d'en retracer le déroulé dans un chronogramme.
+
+\subsection{Méthode Kanban}\label{subsec:methodologie-kanban}
+
+Pour piloter le développement sans rigidité, nous avons opté pour la méthode \textit{Kanban}. Héritée du \textit{lean manufacturing}, elle s'est révélée bien adaptée à un projet mêlant logiciel et IA, où les priorités bougent souvent : gestion visuelle du flux, livraison continue, et surtout limitation du travail en cours (\textit{work-in-progress}), qui évite de se disperser et protège la qualité. Notre tableau comptait cinq colonnes : \textit{Backlog} (toutes les tâches identifiées), \textit{To Do} (celles retenues pour le cycle en cours), \textit{In Progress} (le développement effectif), \textit{Review / Testing} (la validation) et \textit{Done} (les livrables validés).
+
+Le choix du Kanban plutôt que d'une approche par sprints figés tient à la nature exploratoire du projet. Sur un sujet où les obstacles techniques sont difficiles à estimer à l'avance, il aurait été illusoire de s'engager sur un périmètre fixe toutes les deux semaines. Le flux continu du Kanban, avec sa limitation du travail en cours, a permis de rester concentré sur une tâche à la fois tout en absorbant les imprévus, nombreux dans un projet qui mêle intelligence artificielle et infrastructure.
+
+Le~\autoref{tab:backlog} reprend le \textit{backlog} tel que nous l'avons suivi sur le tableau, tâche par tâche : pour chacune, le composant concerné, sa catégorie et son état d'avancement.
+
+\begingroup
+\renewcommand{\arraystretch}{1.35}
+\begin{longtable}{|>{\centering\arraybackslash}p{1.1cm}|p{8.2cm}|>{\centering\arraybackslash}p{2.7cm}|>{\centering\arraybackslash}p{1.7cm}|}
+\hline
+\rowcolor{tableRow1}
+\textbf{ID} & \textbf{Tâche} & \textbf{Catégorie} & \textbf{Statut} \\
+\hline
+\endfirsthead
+\multicolumn{4}{c}{\tablename\ \thetable\ -- \textit{suite}}\\
+\hline
+\rowcolor{tableRow1}
+\textbf{ID} & \textbf{Tâche} & \textbf{Catégorie} & \textbf{Statut} \\
+\hline
+\endhead
+\hline
+\multicolumn{4}{r}{\textit{suite page suivante}}\\
+\endfoot
+\hline
+\caption{Backlog du projet AIDEN}\label{tab:backlog}\\
+\endlastfoot
+B-01 & Concevoir l'architecture multi-agents et le DAG d'orchestration & Architecture & Fait \\
+\hline
+B-02 & Implémenter l'agent A0 (orchestrateur et analyseur de repository EXIST/INCOMPLETE/INCORRECT/ABSENT) & Core & Fait \\
+\hline
+B-03 & Implémenter l'Intent Compiler (analyse d'intention, 4 scores et choix de stratégie) & Core & Fait \\
+\hline
+B-04 & Implémenter l'agent A1 (Planner avec graphe de dépendances et tri topologique) & Planner & Fait \\
+\hline
+B-05 & Implémenter le gate d'approbation humaine (\textit{human-in-the-loop}) & Core & Fait \\
+\hline
+B-06 & Implémenter l'agent A2 (Infrastructure as Code, génération Terraform) & IaC & Fait \\
+\hline
+B-07 & Implémenter l'agent A3 (pipeline CI/CD, génération GitHub Actions) & CI/CD & Fait \\
+\hline
+B-08 & Implémenter l'agent A4 (déploiement Kubernetes et validation des manifestes) & Kubernetes & Fait \\
+\hline
+B-09 & Implémenter les agents A5/A6 (monitoring Prometheus et debug 5-Why) & Monitoring & Fait \\
+\hline
+B-10 & Implémenter l'agent A8 (sécurité : Bandit, Checkov, Trivy, OPA, SonarQube) & Sécurité & Fait \\
+\hline
+B-11 & Construire et ingérer les bases de connaissances RAG (ChromaDB, sentence-transformers) & RAG & Fait \\
+\hline
+B-12 & Implémenter la mémoire épisodique PostgreSQL et l'apprentissage (ADN de code SHA-256) & Mémoire & Fait \\
+\hline
+B-13 & Implémenter le backend FastAPI (gestion des exécutions et endpoints de contrôle) & Backend & Fait \\
+\hline
+B-14 & Implémenter le streaming temps réel via Server-Sent Events (SSE) & Backend & Fait \\
+\hline
+B-15 & Implémenter la sécurité Zero Trust (JWT 4 rôles, Keycloak, HashiCorp Vault) & Sécurité & Fait \\
+\hline
+B-16 & Développer la page principale de chat conversationnel (React) & Frontend & Fait \\
+\hline
+B-17 & Développer le dashboard de déploiement en temps réel & Frontend & Fait \\
+\hline
+B-18 & Développer la fenêtre de sécurité et la page historique/analytiques (recharts) & Frontend & Fait \\
+\hline
+B-19 & Intégrer l'évaluation de la qualité LLM avec DeepEval & Évaluation & Fait \\
+\hline
+B-20 & Rédiger la documentation technique et le rapport de projet & Documentation & En cours \\
+\hline
+\end{longtable}
+\endgroup
+
+Ce fonctionnement en flux continu a vraiment payé sur ce projet : chaque fois qu'un nouveau mode de défaillance surgissait, ou qu'une piste architecturale se dessinait, nous pouvions ré-ordonner les priorités sans briser la dynamique en cours.
+
+\subsection{Chronogramme du projet}\label{subsec:chronogramme}
+
+Cette sous-section retrace le planning du stage et ses grandes phases. Le chronogramme en donne une vue d'ensemble : quelles tâches ont été menées, comment elles se sont réparties dans le temps, et selon quelle logique le projet a progressé, de la formation initiale (bootcamp) à la conception, puis à l'implémentation, aux tests et enfin à la rédaction. Il rend aussi lisibles la répartition de la charge sur la durée disponible et le calage des principaux jalons.
+
+Le~\autoref{fig:gantt} présente ce chronogramme sous la forme d'un diagramme de Gantt.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=1.9cm, y=0.8cm, font=\footnotesize]
+% en-têtes de mois
+\foreach \m [count=\i from 0] in {Février,Mars,Avril,Mai,Juin,Juillet}{
+  \node[anchor=south, font=\scriptsize] at (\i+0.5,0.1) {\m};
+}
+% grille
+\foreach \i in {0,...,6}{\draw[Gris1!40] (\i,0) -- (\i,-6);}
+\foreach \r in {0,...,6}{\draw[Gris1!25] (0,-\r) -- (6,-\r);}
+% barres et libellés
+\node[anchor=east, font=\scriptsize] at (-0.15,-0.5) {Bootcamp / Formation};
+\fill[reportType!75, rounded corners=1.5pt] (0.05,-0.2) rectangle (1,-0.8);
+\node[anchor=east, font=\scriptsize] at (-0.15,-1.5) {Analyse des besoins};
+\fill[reportType!75, rounded corners=1.5pt] (0.7,-1.2) rectangle (1.8,-1.8);
+\node[anchor=east, font=\scriptsize] at (-0.15,-2.5) {Conception};
+\fill[reportType!75, rounded corners=1.5pt] (1.5,-2.2) rectangle (2.8,-2.8);
+\node[anchor=east, font=\scriptsize] at (-0.15,-3.5) {Implémentation};
+\fill[reportType!75, rounded corners=1.5pt] (2.5,-3.2) rectangle (5,-3.8);
+\node[anchor=east, font=\scriptsize] at (-0.15,-4.5) {Tests \& validation};
+\fill[reportType!75, rounded corners=1.5pt] (4,-4.2) rectangle (5.7,-4.8);
+\node[anchor=east, font=\scriptsize] at (-0.15,-5.5) {Rédaction du rapport};
+\fill[reportType!75, rounded corners=1.5pt] (4.5,-5.2) rectangle (6,-5.8);
+\draw[reportType] (0,0) rectangle (6,-6);
+\end{tikzpicture}%
+}
+\caption{Diagramme de Gantt du projet AIDEN}
+\label{fig:gantt}
+\end{figure}
+
+% NB Fatma : ajuster les mois et la durée des barres selon les dates réelles de ton stage.
+
+\section{Conclusion}\label{sec:ch1-conclusion}
+
+Ce premier chapitre a suivi une progression allant du contexte vers la solution. Nous avons d'abord présenté l'organisme d'accueil, la Talan Innovation Factory, puis dressé un état de l'art qui a révélé un constat clé : malgré la maturité des outils DevOps classiques (CI/CD, GitOps) et l'essor récent des agents d'intelligence artificielle, aucune solution ne réunit à elle seule l'entrée en langage naturel, l'orchestration multi-agents spécialisée, l'ancrage documentaire par RAG, la génération complète des artefacts, l'audit de sécurité intégré et l'exécution locale des modèles.
+
+De ces limites est née la problématique du projet, à laquelle répond \ac{AIDEN}, la plateforme dont nous avons exposé l'architecture en couches, les justifications théoriques et le périmètre. Nous avons enfin décrit la méthode Kanban et le chronogramme qui ont encadré le développement.
+
+Le \textit{pourquoi} et le \textit{quoi} étant posés, le chapitre suivant s'attaque au \textit{comment} : il déroule l'analyse des besoins puis la conception du système, de la spécification des exigences jusqu'à l'architecture technique des différents composants d'AIDEN.

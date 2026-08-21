@@ -1,13 +1,13 @@
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: fastapi-app-blue-hpa
+  name: bakerydemo-blue-hpa
   namespace: aida-staging
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: fastapi-app-blue
+    name: bakerydemo-blue
   minReplicas: 2
   maxReplicas: 6
   metrics:

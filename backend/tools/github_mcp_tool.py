@@ -41,7 +41,7 @@ async def _get_headers() -> dict:
     try:
         from backend.tools.vault_client import get_github_token
         token = await get_github_token()
-        if token:
+        if token and not token.startswith("ghp_VOTRE") and len(token) > 20:
             headers["Authorization"] = f"token {token}"
             logger.info("github_using_vault_token")
     except Exception:
@@ -148,6 +148,112 @@ def _detect_java_framework(files: list, content_map: dict) -> str:
     return "java-generic"
 
 
+def _analyze_terraform_content(content: str) -> dict:
+    issues = []
+    has_provider = "provider " in content or "terraform {" in content
+    has_backend = "backend " in content
+    resources = [l.strip() for l in content.split("\n") if l.strip().startswith("resource ")]
+    if not has_provider:
+        issues.append("Aucun provider configuré")
+    if not has_backend:
+        issues.append("Pas de backend (state local)")
+    if "latest" in content:
+        issues.append("Version image non pinned (latest)")
+    if "0.0.0.0/0" in content:
+        issues.append("Règle firewall trop permissive")
+    return {
+        "type": "terraform",
+        "has_provider": has_provider,
+        "has_backend": has_backend,
+        "resources_count": len(resources),
+        "issues": issues,
+        "quality_score": max(0, 100 - len(issues) * 15),
+    }
+
+
+def _analyze_cicd_content(content: str) -> dict:
+    issues = []
+    cl = content.lower()
+    has_tests = any(k in cl for k in ["pytest", "jest", "mvn test", "npm test", "go test"])
+    has_docker = "docker/build-push-action" in cl or "docker build" in cl
+    has_push = "push: true" in cl or "docker push" in cl
+    has_sonar = "sonar" in cl
+    has_v4 = "actions/checkout@v4" in cl
+    has_trivy = "trivy" in cl
+    if not has_tests:
+        issues.append("Aucun step de tests")
+    if not has_docker:
+        issues.append("Pas de build Docker")
+    if not has_push:
+        issues.append("Pas de push registry")
+    if not has_sonar:
+        issues.append("SonarQube absent")
+    if not has_v4:
+        issues.append("checkout pas en @v4")
+    if not has_trivy:
+        issues.append("Scan sécurité Trivy absent")
+    return {
+        "type": "cicd",
+        "has_tests": has_tests,
+        "has_docker": has_docker,
+        "has_push": has_push,
+        "has_sonarqube": has_sonar,
+        "has_trivy": has_trivy,
+        "issues": issues,
+        "quality_score": max(0, 100 - len(issues) * 12),
+    }
+
+
+def _analyze_k8s_content(content: str) -> dict:
+    import re
+    issues = []
+    image_name = None
+    cl = content.lower()
+
+    image_match = re.search(r'image:\s*([^\s\n]+)', content)
+    if image_match:
+        image_name = image_match.group(1).strip()
+
+    has_resources = "resources:" in cl and ("limits:" in cl or "requests:" in cl)
+    has_limits = "limits:" in cl
+    has_requests = "requests:" in cl
+    has_readiness = "readinessprobe" in cl
+    has_liveness = "livenessprobe" in cl
+    has_strategy = "rollingupdate" in cl or "strategy:" in cl
+
+    replicas = 1
+    replica_match = re.search(r'replicas:\s*(\d+)', content)
+    if replica_match:
+        replicas = int(replica_match.group(1))
+
+    if not has_resources:
+        issues.append("Manque resources.limits et resources.requests")
+    elif not has_limits:
+        issues.append("Manque resources.limits")
+    elif not has_requests:
+        issues.append("Manque resources.requests")
+    if not has_readiness:
+        issues.append("Pas de readinessProbe")
+    if not has_liveness:
+        issues.append("Pas de livenessProbe")
+    if not has_strategy:
+        issues.append("Pas de stratégie de déploiement (rollingUpdate)")
+    if image_name and ":latest" in image_name:
+        issues.append("Image tag 'latest' non reproductible")
+
+    return {
+        "type": "kubernetes",
+        "image_name": image_name,
+        "replicas": replicas,
+        "has_resources": has_resources,
+        "has_readiness_probe": has_readiness,
+        "has_liveness_probe": has_liveness,
+        "has_rolling_update": has_strategy,
+        "issues": issues,
+        "quality_score": max(0, 100 - len(issues) * 15),
+    }
+
+
 async def analyze_repo(repo_url: str) -> dict:
     """
     Analyse complète d'un repo GitHub.
@@ -242,6 +348,10 @@ async def analyze_repo(repo_url: str) -> dict:
         # Fichiers racine
         "files": [],
         "all_files_count": 0,
+
+        # Analyse profonde des fichiers existants
+        "image_name": None,
+        "existing_files": {},
     }
 
     async with httpx.AsyncClient(timeout=15.0) as client:
@@ -506,6 +616,53 @@ async def analyze_repo(repo_url: str) -> dict:
         else:
             detected["project_type"] = "library"
 
+        # ── 13. Analyse profonde du contenu des fichiers d'infrastructure ─────
+        existing_files = {}
+
+        if detected["has_github_actions"] and detected["github_actions_workflows"]:
+            workflow_name = detected["github_actions_workflows"][0]
+            wf_content = await _get_file_content(
+                client, owner, repo, f".github/workflows/{workflow_name}", headers
+            )
+            if wf_content:
+                existing_files["cicd"] = _analyze_cicd_content(wf_content)
+                logger.info("github_cicd_analyzed",
+                            workflow=workflow_name,
+                            score=existing_files["cicd"]["quality_score"],
+                            issues=existing_files["cicd"]["issues"])
+
+        if detected["has_terraform"] and detected["terraform_files"]:
+            tf_name = detected["terraform_files"][0]
+            tf_content = await _get_file_content(client, owner, repo, tf_name, headers)
+            if tf_content:
+                existing_files["terraform"] = _analyze_terraform_content(tf_content)
+                logger.info("github_terraform_analyzed",
+                            file=tf_name,
+                            score=existing_files["terraform"]["quality_score"],
+                            issues=existing_files["terraform"]["issues"])
+
+        if detected["has_kubernetes"] and detected["kubernetes_files"]:
+            k8s_dir = next(
+                (d for d in ["k8s", "kubernetes", "manifests", "deploy", "deployment"]
+                 if d in dir_names_lower), "k8s"
+            )
+            k8s_file = detected["kubernetes_files"][0]
+            k8s_content = await _get_file_content(
+                client, owner, repo, f"{k8s_dir}/{k8s_file}", headers
+            )
+            if k8s_content:
+                k8s_analysis = _analyze_k8s_content(k8s_content)
+                existing_files["kubernetes"] = k8s_analysis
+                if k8s_analysis.get("image_name"):
+                    detected["image_name"] = k8s_analysis["image_name"]
+                logger.info("github_k8s_analyzed",
+                            file=k8s_file,
+                            score=k8s_analysis["quality_score"],
+                            image=detected["image_name"],
+                            issues=k8s_analysis["issues"])
+
+        detected["existing_files"] = existing_files
+
     logger.info(
         "github_analysis_done",
         repo=f"{owner}/{repo}",
@@ -584,3 +741,37 @@ async def push_file_to_repo(
                 }
         except Exception as e:
             return {"success": False, "message": str(e)}
+
+
+async def check_repo_ownership(repo_url: str) -> tuple[bool, str, str]:
+    """
+    Returns (is_owner, repo_owner_login, authenticated_user_login).
+    Falls back to (True, owner, '') if no token configured or API unreachable.
+    When no token → the commit would fail anyway, so treat as dry-run (False).
+    """
+    try:
+        owner, _ = _parse_repo_url(repo_url)
+    except ValueError:
+        return True, "", ""
+
+    headers = await _get_headers()
+    if "Authorization" not in headers:
+        # No token → cannot commit, force dry-run
+        return False, owner, ""
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get("https://api.github.com/user", headers=headers)
+            if resp.status_code == 200:
+                authenticated_login = resp.json().get("login", "")
+                is_owner = authenticated_login.lower() == owner.lower()
+                logger.info("github_ownership_check",
+                            repo_owner=owner,
+                            auth_user=authenticated_login,
+                            is_owner=is_owner)
+                return is_owner, owner, authenticated_login
+    except Exception as e:
+        logger.warning("github_ownership_check_failed", error=str(e))
+
+    # Default: assume owner if API unreachable (avoids blocking legitimate cases)
+    return True, owner, ""

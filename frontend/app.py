@@ -1641,18 +1641,27 @@ for i, msg in enumerate(st.session_state.messages):
             else:
                 st.error(f"🛡️ **Securite : {overall}** — Des vulnerabilites ont ete detectees")
             for sname, sres in a8_out.get("scans", {}).items():
-                s_ok = sres.get("status", "—") == "PASS"
+                sc_status = sres.get("status", "—")
                 fc   = sres.get("findings_count", 0)
-                icon = "✅" if s_ok else "❌"
-                with st.expander(f"{icon} {sname} — {fc} finding(s)", expanded=not s_ok):
-                    findings = sres.get("findings", [])
-                    for f_item in findings:
-                        st.markdown(
-                            f'<div style="font-size:0.79rem;color:#475569;padding:2px 0;">· {f_item}</div>',
-                            unsafe_allow_html=True
-                        )
-                    if not findings:
-                        st.caption("Aucun finding detaille disponible")
+                if sc_status == "PASS":
+                    icon = "✅"
+                elif sc_status == "SKIPPED":
+                    icon = "⏭️"
+                else:
+                    icon = "❌"
+                label = "non configuré" if sc_status == "SKIPPED" else f"{fc} finding(s)"
+                with st.expander(f"{icon} {sname} — {label}", expanded=(sc_status == "FAIL")):
+                    if sc_status == "SKIPPED":
+                        st.caption("Non configuré — ajoutez SONARQUBE_URL et SONARQUBE_TOKEN dans les paramètres.")
+                    else:
+                        findings = sres.get("findings", [])
+                        for f_item in findings:
+                            st.markdown(
+                                f'<div style="font-size:0.79rem;color:#475569;padding:2px 0;">· {f_item}</div>',
+                                unsafe_allow_html=True
+                            )
+                        if not findings:
+                            st.caption("Aucun finding detaille disponible")
 
         # ═══════════════════════════════════════════════════════════════════════
         # PHASE 3 — Déploiement Kubernetes (Minikube)

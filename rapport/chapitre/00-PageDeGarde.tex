@@ -1,0 +1,53 @@
+%% ======================================================================
+%%  PAGE DE GARDE DE DÉBUT — modèle officiel ESPRIT
+%%  Le fond graphique (couverture/esprit_fond_debut.png) provient du
+%%  fichier fourni par la faculté ; on superpose uniquement les
+%%  informations propres au projet (année, spécialité, sujet, auteur,
+%%  encadrants, logo entreprise) via un calque TikZ en coordonnées
+%%  absolues (cm depuis le coin supérieur gauche de la page).
+%% ======================================================================
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{tikzpicture}[remember picture, overlay,
+    every node/.style={inner sep=0pt, outer sep=0pt}]
+
+  % --- Fond officiel ESPRIT plein page ---
+  \node[anchor=north west] at (current page.north west)
+    {\includegraphics[width=\paperwidth, height=\paperheight]{couverture/esprit_fond_debut.png}};
+
+  % --- Année universitaire (à la place de « 2022 - 2023 ») ---
+  \node[anchor=base east, text=espritRed,
+        font=\sffamily\bfseries\fontsize{27}{30}\selectfont]
+    at ([xshift=18.7cm, yshift=-5.85cm]current page.north west) {2025 -- 2026};
+
+  % --- Spécialité (valeur, après le libellé « SPÉCIALITÉ : ») ---
+  \node[anchor=base west,
+        font=\sffamily\bfseries\fontsize{18}{20}\selectfont]
+    at ([xshift=11.3cm, yshift=-12.15cm]current page.north west) {INFORMATIQUE};
+
+  % --- Sujet du rapport ---
+  \node[anchor=north, align=center, text width=13.5cm,
+        font=\sffamily\bfseries\fontsize{17}{21}\selectfont]
+    at ([xshift=12.3cm, yshift=-13.1cm]current page.north west)
+    {AIDEN : Autonomous Intelligent DevOps ENgine\\[5pt]
+     {\normalsize\mdseries\itshape Plateforme multi-agents d'intelligence artificielle\\
+      pour l'automatisation de la chaîne DevOps}};
+
+  % --- Auteur et encadrants ---
+  \node[anchor=base west, font=\sffamily\bfseries\fontsize{12}{14}\selectfont]
+    at ([xshift=6.0cm, yshift=-17.6cm]current page.north west) {Réalisé par : Fatma Ouertani};
+  \node[anchor=base west, font=\sffamily\bfseries\fontsize{12}{14}\selectfont]
+    at ([xshift=6.0cm, yshift=-19.2cm]current page.north west) {Encadré par :};
+  \node[anchor=base west, font=\sffamily\bfseries\fontsize{12}{14}\selectfont]
+    at ([xshift=6.0cm, yshift=-20.5cm]current page.north west) {Encadrant ESPRIT : M. Mourad Aouini};
+  \node[anchor=base west, align=left, text width=13cm,
+        font=\sffamily\bfseries\fontsize{12}{14}\selectfont]
+    at ([xshift=6.0cm, yshift=-21.8cm]current page.north west) {Encadrant Entreprise : M. Alaa Harroum, M. Khalil Saad};
+
+  % --- Logo de l'entreprise (dans le cadre « LOGO ENTREPRISE ») ---
+  \node[anchor=center]
+    at ([xshift=12.4cm, yshift=-24.7cm]current page.north west)
+    {\includegraphics[width=4.2cm]{images/Logo_Talan.png}};
+
+\end{tikzpicture}
+\end{titlepage}
